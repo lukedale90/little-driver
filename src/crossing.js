@@ -118,18 +118,20 @@ export class Crossing {
       // Flashing lights on a post facing the road traffic.
       const lp = new THREE.Group();
       lp.position.set(side * 6.6, 0, -side * 4.3 * this.wSign);
-      lp.add(new THREE.Mesh(cyl(0.09, 0.09, 3.2, 8, 0, 1.6, 0), postMat));
+      lp.add(new THREE.Mesh(cyl(0.09, 0.09, 3.7, 8, 0, 1.85, 0), postMat));
       lp.add(new THREE.Mesh(box(1.4, 0.5, 0.12, 0, 2.6, 0), darkMat));
       for (let k = 0; k < 2; k++) {
         const lamp = new THREE.Mesh(sphere(0.2, (k - 0.5) * 0.9, 2.6, 0, 10, 8), this.lampMats[k]);
         lamp.scale.z = 0.5;
         lp.add(lamp);
       }
-      // Crossing sign (white X)
+      // Crossing sign (white X) on the front of the post, facing the cars coming towards it.
+      // Each bar is turned about its own middle before being lifted up the post, so they cross.
+      const xz = side * 0.12;
       const xs = new THREE.Mesh(
         build([
-          [box(1.4, 0.22, 0.06, 0, 3.4, 0), 0xffffff, (g) => g.rotateZ(0.6)],
-          [box(1.4, 0.22, 0.06, 0, 3.4, 0), 0xffffff, (g) => g.rotateZ(-0.6)],
+          [box(1.4, 0.22, 0.06, 0, 0, 0), 0xffffff, (g) => g.rotateZ(0.6).translate(0, 3.35, xz)],
+          [box(1.4, 0.22, 0.06, 0, 0, 0), 0xffffff, (g) => g.rotateZ(-0.6).translate(0, 3.35, xz + side * 0.01)],
         ]),
         vcMat(),
       );

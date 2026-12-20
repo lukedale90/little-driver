@@ -42,10 +42,18 @@ body.playing #hud {
   display: block;
 }
 
-#stars {
+#topleft {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#btn-menu {
+  pointer-events: auto;
+}
+#stars {
   background: rgba(10, 20, 35, 0.55);
   color: #fff;
   font-size: 26px;
@@ -84,6 +92,7 @@ body.playing #hud {
   pointer-events: auto;
 }
 #topright button,
+#btn-menu,
 #outside-controls button {
   width: 52px;
   height: 52px;
@@ -114,6 +123,7 @@ body.lookaway #btn-look {
   }
 }
 #topright button:active,
+#btn-menu:active,
 #outside-controls button:active {
   transform: scale(0.92);
 }

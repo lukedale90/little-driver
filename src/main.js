@@ -205,14 +205,17 @@ function toggleDoors() {
   if (st.state === 'idle') st.startBoarding(train, game);
 }
 
+let doorGen = 0; // bumped to cancel a door closing that's in progress
 function closeDoors() {
   if (!game.doorsOpen || game.doorsBusy) return;
   game.doorsBusy = true;
+  const gen = ++doorGen;
   if (isSteam()) {
     audio.guardWhistle();
     speak('All aboard!');
   } else audio.beeps(3);
   setTimeout(() => {
+    if (gen !== doorGen) return;
     train.setDoors(false);
     if (isSteam()) audio.clunk();
     else audio.pssh();
@@ -534,6 +537,19 @@ function updateWheelCamera() {
 
 // ---------- Input ----------
 const el = renderer.domElement;
+// Fingers down in the outside view, for turning (one finger) and pinch zoom (two).
+const pointers = new Map();
+let pinch = null;
+const ZOOM_MIN = 12;
+const ZOOM_MAX = 90;
+function pointerSpan() {
+  const [a, b] = [...pointers.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+function startOrbitDrag(id) {
+  const p = pointers.get(id);
+  orbit.drag = { id, x: p.x, y: p.y, yaw: orbit.yaw, pitch: orbit.pitch };
+}
 let lastEmptyTap = { t: 0, x: 0, y: 0 };
 el.addEventListener('contextmenu', (e) => e.preventDefault());
 el.addEventListener('pointerdown', (e) => {
@@ -555,14 +571,23 @@ el.addEventListener('pointerdown', (e) => {
     cab.look.start(e);
     el.setPointerCapture?.(e.pointerId);
   } else if (game.view === 'outside') {
-    orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch };
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     el.setPointerCapture?.(e.pointerId);
+    if (pointers.size === 2) {
+      // Two fingers: pinch to zoom instead of turning.
+      orbit.drag = null;
+      pinch = { span: pointerSpan(), dist: orbit.dist };
+    } else if (pointers.size === 1) startOrbitDrag(e.pointerId);
   }
 });
 el.addEventListener('pointermove', (e) => {
   if (game.view === 'cab') {
     if (!cab.pointerMove(e, innerWidth, innerHeight)) cab.look.move(e, innerWidth, innerHeight);
-  } else if (orbit.drag && orbit.drag.id === e.pointerId) {
+  } else if (pointers.has(e.pointerId)) {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) orbit.dist = clamp((pinch.dist * pinch.span) / Math.max(20, pointerSpan()), ZOOM_MIN, ZOOM_MAX);
+  }
+  if (game.view !== 'cab' && orbit.drag && orbit.drag.id === e.pointerId) {
     orbit.yaw = orbit.drag.yaw - ((e.clientX - orbit.drag.x) / innerWidth) * 4;
     orbit.pitch = clamp(orbit.drag.pitch + ((e.clientY - orbit.drag.y) / innerHeight) * 2, 0.05, 1.2);
   }
@@ -571,13 +596,17 @@ const up = (e) => {
   cab.pointerUp(e, innerWidth, innerHeight);
   cab.look.end(e);
   if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  // Lifting one finger of a pinch carries on turning with the other, without a jump.
+  if (pointers.size === 1 && !orbit.drag && game.view === 'outside') startOrbitDrag(pointers.keys().next().value);
 };
 el.addEventListener('pointerup', up);
 el.addEventListener('pointercancel', up);
 el.addEventListener(
   'wheel',
   (e) => {
-    if (game.view === 'outside') orbit.dist = clamp(orbit.dist + e.deltaY * 0.03, 14, 90);
+    if (game.view === 'outside') orbit.dist = clamp(orbit.dist + e.deltaY * 0.03, ZOOM_MIN, ZOOM_MAX);
   },
   { passive: true },
 );
@@ -705,24 +734,27 @@ CONFIG.trainColours.forEach((c, i) => {
 for (const b of document.querySelectorAll('.train-pick')) {
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (game.started) return;
+    if (game.started || b.dataset.type === trainType) return;
     setTrainType(b.dataset.type);
+    if (game.played) resetJourney();
   });
 }
 $('title').textContent = CONFIG.title;
 
 function start() {
   if (game.started) return;
+  const first = !game.played;
   game.started = true;
+  game.played = true;
   audio.init();
   audio.setMode(trainType);
   audio.resume();
   $('start').classList.add('hidden');
   document.body.classList.add('playing');
-  setView(params.get('view') || 'cab');
+  setView(first ? params.get('view') || 'cab' : resumeView);
   // Unlock speech on iOS by speaking during the tap.
   const who = CONFIG.driverName ? `, Driver ${CONFIG.driverName}` : '';
-  speak(`Welcome aboard${who}!`);
+  speak(first ? `Welcome aboard${who}!` : 'Off we go!');
   if (isTouch && document.documentElement.requestFullscreen) {
     document.documentElement
       .requestFullscreen()
@@ -732,6 +764,51 @@ function start() {
   navigator.wakeLock?.request?.('screen').catch(() => {});
 }
 $('go').addEventListener('click', start);
+
+// The 🏠 button: pause and go back to the start screen to pick a different train or colour.
+let resumeView = 'cab';
+function openMenu() {
+  if (!game.started) return;
+  resumeView = game.view;
+  game.started = false;
+  audio.hornOff();
+  audio.whistleOff();
+  game.whistling = false;
+  // Quiet behind the menu (after the button's click has played).
+  setTimeout(() => !game.started && audio.suspend(), 200);
+  window.speechSynthesis?.cancel();
+  cab.look.recentre();
+  orbit.drag = null;
+  pointers.clear();
+  pinch = null;
+  setView('outside');
+  document.body.classList.remove('playing', 'lookaway');
+  $('go').textContent = '▶\u00a0 Keep going!';
+  $('start').classList.remove('hidden');
+}
+$('btn-menu').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.click();
+  openMenu();
+});
+
+// After switching train from the menu, start again at the first station with fresh passengers.
+// Stars are kept.
+function resetJourney() {
+  doorGen++;
+  game.doorsOpen = false;
+  game.doorsBusy = false;
+  game.doorStation = null;
+  for (const t of [electric, steam]) {
+    t.train.setDoors(false);
+    t.cab.resetControls();
+  }
+  for (const st of world.stations) st.reset();
+  Object.assign(game, { onboard: 0, forward: true, fireDoor: false, pressure: 0.85, needCoal: false, coalDone: false, safety: 0, power: 0, greeted: false });
+  game.honked.clear();
+  resumeView = 'cab';
+  $('go').textContent = "▶\u00a0 Let's go!";
+}
 
 // ---------- Main loop ----------
 const clock = { last: performance.now(), time: 0 };
@@ -906,6 +983,7 @@ window.game = {
   audio,
   handleAction,
   outsideCam,
+  orbit,
   renderer,
   simulate,
   setView,

@@ -6,7 +6,7 @@ import { iconTexture, reverserTexture } from './cab.js';
 // Inside the steam engine's cab. The camera sits at the origin looking along -Z,
 // +X is to the right, +Y is up. The firebox (the "backhead") is straight ahead.
 
-const PITCH = -0.3;
+const PITCH = -0.34;
 const FACE_Z = -1.0; // front face of the backhead
 const FRONT_Z = -1.2; // cab front wall
 const FLOOR_Y = -1.7;
@@ -437,8 +437,8 @@ export class SteamCab {
   }
 
   buildLevers() {
-    this.swingLever('regulator', 0.5, -0.72, 0.3, -0.85, [0, 0.25, 0.5, 0.75, 1], 0x27ae60, [0x6c8f73, 0x41b866, 0x2ecc71, 0x5dff94], 'GO', '#1e9d55');
-    this.swingLever('brake', -0.5, -0.72, -0.3, 0.85, [0, 0.33, 0.66, 1], 0xe02a2a, [0x9a6c6c, 0xe07a5a, 0xe74c3c], 'STOP', '#c0392b');
+    this.swingLever('regulator', 0.45, -0.72, 0.3, -0.62, [0, 0.25, 0.5, 0.75, 1], 0x27ae60, [0x6c8f73, 0x41b866, 0x2ecc71, 0x5dff94], 'GO', '#1e9d55');
+    this.swingLever('brake', -0.45, -0.72, -0.3, 0.62, [0, 0.33, 0.66, 1], 0xe02a2a, [0x9a6c6c, 0xe07a5a, 0xe74c3c], 'STOP', '#c0392b');
   }
 
   // Pull cords hanging from the roof: whistle (right) and bell (left).
@@ -466,16 +466,43 @@ export class SteamCab {
 
   // Wooden stands either side of the boiler for the switches and buttons.
   console(x) {
+    // A wooden desk turned to face the driver, with a sloping top like a lectern.
     const m = this.mats;
-    this.box(0.34, 0.95, 0.34, x, -1.235, -0.78, m.wood);
-    this.box(0.36, 0.02, 0.36, x, -0.75, -0.78, m.brass);
+    const Z = -0.74;
+    const desk = new THREE.Group();
+    desk.position.set(x, 0, Z);
+    desk.rotation.y = Math.atan2(-x, -Z);
+    this.sway.add(desk);
+    // A steep slope so the panel faces the driver's eye and the switches are easy to see.
+    const W = 0.36; // width
+    const D = 0.13; // half depth
+    const yFront = -0.9;
+    const yBack = yFront + 2 * D * Math.tan(THREE.MathUtils.degToRad(50));
+    const side = new THREE.Shape();
+    side.moveTo(-D, FLOOR_Y);
+    side.lineTo(D, FLOOR_Y);
+    side.lineTo(D, yFront);
+    side.lineTo(-D, yBack);
+    side.closePath();
+    // Shape x is the desk's depth (local +Z towards the driver), so turn it to lie along Z.
+    const body = new THREE.ExtrudeGeometry(side, { depth: W, bevelEnabled: false }).translate(0, 0, -W / 2).rotateY(-Math.PI / 2);
+    this.add(body, m.wood, 0, 0, 0, desk);
+    // Brass edging along the front lip.
+    this.box(W + 0.02, 0.025, 0.025, 0, yFront - 0.005, D, m.brass, desk);
+
+    // The control panel sits flush on the sloping top.
+    const slope = Math.atan2(yBack - yFront, 2 * D);
+    const S = 1.1;
     const top = new THREE.Group();
-    top.position.set(x, -0.7, -0.74);
-    top.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-x, 0.7, 0.74).normalize());
-    top.scale.setScalar(1.15);
-    this.sway.add(top);
-    this.box(0.33, 0.02, 0.22, 0, -0.01, -0.03, m.woodDark, top);
-    this.box(0.35, 0.012, 0.24, 0, -0.022, -0.03, m.brass, top);
+    top.rotation.x = slope;
+    top.scale.setScalar(S);
+    // Local y = 0 is the panel's surface; lift it so the brass plate rests on the slope.
+    const lift = 0.022 * S;
+    top.position.set(0, (yFront + yBack) / 2 + lift * Math.cos(slope), lift * Math.sin(slope));
+    desk.add(top);
+    const len = (2 * D) / Math.cos(slope) / S;
+    this.box(W / S, 0.012, len, 0, -0.016, 0, m.brass, top);
+    this.box(W / S - 0.03, 0.012, len - 0.03, 0, -0.006, 0, m.woodDark, top);
     return top;
   }
 
@@ -516,17 +543,19 @@ export class SteamCab {
   }
 
   buildConsoles() {
-    const left = this.console(-0.76);
-    this.toggle(left, 'headlights', -0.025, -0.05, '🔦');
-    this.toggle(left, 'cablight', 0.105, -0.05, '💡');
+    const left = this.console(-0.62);
+    // Each switch has its picture to its left, so the pair sits a little right of centre.
+    // Controls sit on the upper half of each desk, where they're easiest to see and reach.
+    this.toggle(left, 'headlights', -0.05, -0.1, '🔦');
+    this.toggle(left, 'cablight', 0.12, -0.1, '💡');
 
-    const right = this.console(0.76);
-    this.button(right, 'doors', -0.07, -0.05, 0.048, 0x27ae60, '🚪', false);
-    this.button(right, 'announce', 0.07, -0.05, 0.048, 0xf39c12, '📢', true);
+    const right = this.console(0.62);
+    this.button(right, 'doors', -0.075, -0.1, 0.048, 0x27ae60, '🚪', false);
+    this.button(right, 'announce', 0.075, -0.1, 0.048, 0xf39c12, '📢', true);
 
     // Direction dial on the backhead: arrow up = forwards, arrow down = backwards.
     const m = this.mats;
-    const rev = this.makeControl('reverser', 'knob', -0.5, -0.965, FACE_Z + 0.03);
+    const rev = this.makeControl('reverser', 'knob', -0.455, -0.975, FACE_Z + 0.03);
     rev.on = true;
     this.add(new THREE.CylinderGeometry(0.088, 0.09, 0.025, 32).rotateX(Math.PI / 2), m.brass, 0, 0, -0.005, rev.group);
     this.add(new THREE.CircleGeometry(0.078, 32), new THREE.MeshBasicMaterial({ map: reverserTexture() }), 0, 0, 0.0085, rev.group);
@@ -657,6 +686,12 @@ export class SteamCab {
       else this.stepControl(r, 1);
     } else if (r.value > 0) this.stepControl(r, -1);
     else this.stepControl(b, 1);
+  }
+
+  // Back to how the cab starts: regulator shut, brake off.
+  resetControls() {
+    this.controls.regulator.value = 0;
+    this.controls.brake.value = 0;
   }
 
   drive() {

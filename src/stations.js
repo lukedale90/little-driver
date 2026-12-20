@@ -286,6 +286,14 @@ export class Station {
     }
   }
 
+  // Start afresh with new passengers waiting, e.g. after changing train from the menu.
+  reset() {
+    this.state = 'idle';
+    this.setSignal(false);
+    for (const p of [...this.people]) this.removePerson(p);
+    this.spawnWaiting();
+  }
+
   // Called when the doors shut. Returns true if this stop counts for a star.
   finishBoarding() {
     const counted = this.state === 'boarding' || this.state === 'ready';

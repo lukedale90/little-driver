@@ -51,11 +51,12 @@ In either cab, drag on the window to look around. You can't turn far enough to g
 
 ## Buttons along the top
 
+- 🏠 (top left) goes back to the start screen to pick a different train or colour. Stars are kept. Picking a different train starts it at the first station.
 - 🎥 switches views. The steam train has three: the cab, outside, and a close-up of the wheels and rods (⚙️).
 - 🌙 day and night.
 - 🌧️ / ❄️ / 🌤️ cycles the weather: sunshine, rain and snow. In the snow everything turns white and the lake freezes.
 
-In the outside views, big buttons along the bottom drive the train: ▲ and ▼ to go faster and slower, 🔔 to ring the bell, and the big yellow button for the horn or whistle.
+In the outside view, drag to fly the camera around the train, and pinch with two fingers (or use the mouse wheel) to zoom in and out. Big buttons along the bottom drive the train: ▲ and ▼ to go faster and slower, 🔔 to ring the bell, and the big yellow button for the horn or whistle.
 
 A glowing ring shows which control to try next (open the doors, sound the whistle at the 📯 signs, add coal, turn the lights on at night, and so on). Nothing can go wrong: the train never crashes, and if you miss a station you can go backwards or carry on round.
 

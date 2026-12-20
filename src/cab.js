@@ -576,6 +576,11 @@ export class Cab {
   }
 
   // How hard to pull and how hard to brake, from the one combined lever.
+  // Back to how the cab starts: lever in the middle.
+  resetControls() {
+    this.controls.lever.value = 0;
+  }
+
   drive() {
     const v = this.controls.lever.value;
     return { power: Math.max(0, v), brake: Math.max(0, -v) };
