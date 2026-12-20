@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1e6fd9" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Little Driver" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <title>Little Driver</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud">
+      <div id="stars"><span class="star">⭐</span><span id="stars-count">0</span></div>
+      <div id="banner"></div>
+      <div id="topright">
+        <button id="btn-look" aria-label="Look ahead">👀</button>
+        <button id="btn-view" aria-label="Change view">🎥</button>
+        <button id="btn-time" aria-label="Day or night">🌙</button>
+        <button id="btn-weather" aria-label="Weather">🌧️</button>
+        <button id="btn-full" aria-label="Full screen">⛶</button>
+      </div>
+      <div id="outside-controls">
+        <div class="col">
+          <button id="oc-up" class="go" aria-label="Faster">▲</button>
+          <button id="oc-down" class="stop" aria-label="Slower">▼</button>
+        </div>
+        <div class="row">
+          <button id="oc-bell" class="bell" aria-label="Bell">🔔</button>
+          <button id="oc-horn" class="horn" aria-label="Horn">📯</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="celebrate"><div class="big-star">⭐</div><div class="txt">Well done!</div></div>
+
+    <div id="start">
+      <div class="card">
+        <div class="train-emoji" id="train-emoji">🚆</div>
+        <h1 id="title">Little Driver</h1>
+        <div id="trains">
+          <button class="train-pick" data-type="electric"><span>🚆</span>Modern</button>
+          <button class="train-pick" data-type="steam"><span>🚂</span>Steam</button>
+        </div>
+        <div id="swatches"></div>
+        <button id="go">▶&nbsp; Let's go!</button>
+        <p class="small">Turn the sound up! 🔊</p>
+      </div>
+    </div>
+
+    <div id="rotate"><div>📱 ↻</div><p>Turn sideways to drive!</p></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
