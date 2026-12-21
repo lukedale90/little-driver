@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { build, box, cyl, sphere, vcMat, canvasTexture } from './util.js';
+import { build, box, cyl, sphere, vcMat, canvasTexture, clamp, damp, smoothstep } from './util.js';
+
+const SOUND_SPEED = 343; // m/s, for the change in pitch as the train goes past
 
 const CAR_COLOURS = [0xe74c3c, 0x3498db, 0xf1c40f, 0x2ecc71, 0xffffff, 0xff8c1a];
 
@@ -14,10 +16,13 @@ export class Crossing {
     this.flash = 0;
     this.bellTimer = 0;
     this.holdTimer = 0;
+    this.lastHeard = null; // how far away the listener was last frame
+    this.closing = 0; // how fast the listener is coming towards the bell (m/s)
 
     const t = this.track;
     const f = t.at(s);
     this.origin = f.p.clone();
+    this.bellPos = f.p.clone().setY(3.4);
     this.roadDir = f.r.clone().multiplyScalar(world.road.inSign); // +u heads into the loop
     this.alongTrack = f.t.clone();
     this.uMin = -world.road.a.distanceTo(f.p);
@@ -171,13 +176,22 @@ export class Crossing {
       return d;
     };
     // Active while any part of the train is close to the crossing.
-    const ahead = rel(train.front); // + = crossing is ahead of the front
-    const behind = rel(train.rear);
+    const dir = train.mainDir;
+    const ahead = rel(train.front) * dir; // + = crossing is ahead of the front
+    const behind = rel(train.rear) * dir;
     const near = (ahead > -5 && ahead < 230) || (behind < 5 && behind > -120) || (ahead < 0 && behind > 0);
     if (near) this.holdTimer = 2.5;
     else this.holdTimer -= dt;
     const wasActive = this.active;
     this.active = this.holdTimer > 0;
+
+    // Where the listener (the camera) is compared with the bell on the post.
+    const d = game.cameraPos.distanceTo(this.bellPos);
+    if (this.lastHeard !== null && dt > 0 && Math.abs(this.lastHeard - d) < 5) {
+      this.closing = damp(this.closing, clamp((this.lastHeard - d) / dt, -45, 45), 6, dt);
+    } else this.closing = 0; // the camera jumped (changed view)
+    this.lastHeard = d;
+    this.heardFrom = d;
 
     const target = this.active ? 0 : Math.PI / 2;
     const rate = 1.1 * dt;
@@ -194,8 +208,11 @@ export class Crossing {
       this.bellTimer -= dt;
       if (this.bellTimer <= 0) {
         this.bellTimer = 0.42;
-        const d = game.cameraPos.distanceTo(this.origin);
-        game.audio.crossingDing(Math.max(0, 1 - d / 320));
+        // Quiet far away, loudest right beside the crossing, and quiet again once past.
+        const d = this.heardFrom;
+        const vol = (1 / (1 + (d / 32) ** 2)) * (1 - smoothstep(140, 220, d));
+        // Doppler: a little higher while coming towards it, lower going away.
+        game.audio.crossingDing(vol, (SOUND_SPEED + this.closing) / SOUND_SPEED);
       }
     } else {
       this.lampMats[0].color.set(0x441111);

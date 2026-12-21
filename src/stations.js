@@ -184,6 +184,11 @@ export class Station {
     stop.add(stopBoard);
     t.place(stop, this.stopS + 7, lat(2.6), PLATFORM_Y);
     scene.add(stop);
+    // And one for trains coming the other way (after the engine has been turned round).
+    const stop2 = stop.clone();
+    t.place(stop2, this.stopFor(-1) - 7, lat(2.6), PLATFORM_Y);
+    stop2.rotateY(Math.PI);
+    scene.add(stop2);
 
     // Exit signal: red while the train is in the platform, green when it's time to go.
     const sig = new THREE.Group();
@@ -244,6 +249,11 @@ export class Station {
     this.people = this.people.filter((q) => q !== p);
   }
 
+  // Where the front of the train should stop, going the usual way round (dir = 1) or the other way.
+  stopFor(dir) {
+    return dir > 0 ? this.stopS : this.s0 + 8;
+  }
+
   // Is the whole train standing alongside the platform?
   trainAtPlatform(train) {
     const rel = (x) => {
@@ -251,12 +261,14 @@ export class Station {
       if (d > this.track.length / 2) d -= this.track.length;
       return d;
     };
-    return rel(train.rear) >= -3 && rel(train.front) <= this.length + 3;
+    const a = rel(train.rear);
+    const b = rel(train.front);
+    return Math.min(a, b) >= -3 && Math.max(a, b) <= this.length + 3;
   }
 
   // Distance from the front of the train to the stop board (positive = still to go).
-  distanceToStop(front) {
-    let d = this.track.wrap(this.stopS - front);
+  distanceToStop(front, dir = 1) {
+    let d = this.track.wrap((this.stopFor(dir) - front) * dir);
     if (d > this.track.length / 2) d -= this.track.length;
     return d;
   }

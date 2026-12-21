@@ -194,8 +194,11 @@ export class SteamTrain extends TrainBase {
       inside: new THREE.MeshLambertMaterial({ color: 0x120d0a }),
     };
 
-    this.axles = []; // { mesh, r }
+    this.axles = []; // { mesh, r, car }
+    this.gap = GAP;
+    this.engineCars = 2; // loco and tender
     this.cars = CARS.map((spec, i) => {
+      this.building = i;
       const car = spec.kind === 'loco' ? this.buildLoco() : spec.kind === 'tender' ? this.buildTender() : this.buildCoach(i === CARS.length - 1);
       car.spec = spec;
       car.index = i;
@@ -209,7 +212,6 @@ export class SteamTrain extends TrainBase {
     this.cars[0].group.add(this.headlight, this.headlight.target);
 
     this.puffs = new Puffs(scene, 700);
-    this.place();
   }
 
   get length() {
@@ -221,10 +223,6 @@ export class SteamTrain extends TrainBase {
     this.puffs.mesh.visible = on;
   }
 
-  carCentre(i) {
-    return this.s - CARS[i].offset;
-  }
-
   // ---------- Building ----------
 
   addAxle(parent, geo, r, z, y = r + RAIL) {
@@ -232,7 +230,7 @@ export class SteamTrain extends TrainBase {
     mesh.position.set(0, y, z);
     mesh.castShadow = true;
     parent.add(mesh);
-    this.axles.push({ mesh, r });
+    this.axles.push({ mesh, r, car: this.building });
     return mesh;
   }
 
@@ -448,12 +446,16 @@ export class SteamTrain extends TrainBase {
         g.add(m.inside, boxG(0.02, 2.0, 0.8, sd * 1.478, 2.5, dz));
       }
     }
-    if (last) {
+    // Tail lamps at both ends: only the ones at the very back of the train are shown.
+    const tails = { 1: [], [-1]: [] };
+    for (const end of [1, -1]) {
       for (const x of [-0.8, 0.8]) {
         const tl = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), m.tail);
-        tl.position.set(x, 2.2, -9.02);
-        tl.rotation.y = Math.PI;
+        tl.position.set(x, 2.2, end * 9.02);
+        if (end < 0) tl.rotation.y = Math.PI;
+        tl.visible = last && end < 0;
         group.add(tl);
+        tails[end].push(tl);
       }
     }
     g.build(group);
@@ -485,7 +487,7 @@ export class SteamTrain extends TrainBase {
       p.rotation.y = sd * (Math.PI / 2);
       group.add(p);
     }
-    return { group, body: new THREE.Group(), doors };
+    return { group, body: new THREE.Group(), doors, tails };
   }
 
   // ---------- Things the game changes ----------
@@ -511,14 +513,6 @@ export class SteamTrain extends TrainBase {
     this.bellSwing = 1;
   }
 
-  doorPositions() {
-    const out = [];
-    this.cars.forEach((car, i) => {
-      for (const d of car.doors[1]) out.push(this.carCentre(i) + d.z);
-    });
-    return out;
-  }
-
   update(dt, power, brake, dir, tractionAllowed) {
     this.physics(dt, power, brake, dir, tractionAllowed);
     this.chuffEvents = 0;
@@ -531,35 +525,25 @@ export class SteamTrain extends TrainBase {
     this.place();
   }
 
-  place() {
-    const t = this.track;
-    const up = V3.set(0, 1, 0);
-    const basis = new THREE.Matrix4();
-    const left = new THREE.Vector3();
-    const dir = new THREE.Vector3();
-    this.cars.forEach((car, i) => {
-      const c = this.carCentre(i);
-      const bg = car.spec.bogie;
-      t.point(c + bg, 0, 0, V1);
-      t.point(c - bg, 0, 0, V2);
-      dir.subVectors(V1, V2).normalize();
-      left.set(dir.z, 0, -dir.x);
-      car.group.position.addVectors(V1, V2).multiplyScalar(0.5);
-      basis.makeBasis(left, up, dir);
-      car.group.quaternion.setFromRotationMatrix(basis);
-      for (const side of [1, -1]) {
-        const open = side === this.doorSide ? this.doorOpen : 0;
-        const ease = open * open * (3 - 2 * open);
-        for (const d of car.doors[side]) d.group.rotation.y = d.sign * ease * 1.45;
-      }
-    });
-    this.animate();
+  placeDoors(car, attached) {
+    for (const side of [1, -1]) {
+      const open = attached && side * car.flip === this.doorSide ? this.doorOpen : 0;
+      const ease = open * open * (3 - 2 * open);
+      for (const d of car.doors[side]) d.group.rotation.y = d.sign * ease * 1.45;
+    }
+  }
+
+  // The tender's water filler, in the world.
+  fillerPos(out = new THREE.Vector3()) {
+    const t = this.cars[1].group;
+    t.updateMatrixWorld();
+    return t.localToWorld(out.set(0, 3.8, -3.2));
   }
 
   // Turn the wheels and move the rods to match.
   animate() {
-    for (const a of this.axles) a.mesh.rotation.x = this.travel / a.r;
-    const wheel = this.travel / R_D;
+    for (const a of this.axles) a.mesh.rotation.x = (this.cars[a.car].travel || 0) / a.r;
+    const wheel = (this.cars[0].travel || 0) / R_D;
     for (const r of this.gearParts) {
       const x = (v) => r.sd * v;
       const psi = r.psi0 - wheel;

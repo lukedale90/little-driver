@@ -9,7 +9,7 @@ import { SteamTrain, STEAM_EYE } from './steam.js';
 import { SteamCab } from './steamCab.js';
 import { Env } from './env.js';
 import { Sound } from './audio.js';
-import { clamp, lerp, smoothstep } from './util.js';
+import { clamp, lerp, smoothstep, damp } from './util.js';
 
 const params = new URLSearchParams(location.search);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -64,8 +64,20 @@ steam.cab.rig.position.copy(STEAM_EYE);
 steam.cab.rig.rotation.y = Math.PI;
 steam.cab.onSparks = (p) => steam.train.sparks(p);
 
+// The yard's track network is shared by both trains.
+const yard = world.yard;
 const firstStation = world.stations[0];
 const startS = Number(params.get('s')) || firstStation.stopS;
+// Start at the first station, or in the engine shed with the coaches waiting in the coach park.
+let startAt = (params.get('start') || save.start) === 'shed' ? 'shed' : 'station';
+function placeTrain(t) {
+  if (startAt === 'shed') yard.shedStart(t);
+  else t.reset(startS);
+}
+for (const t of [electric, steam]) {
+  t.train.setNetwork(yard.net);
+  placeTrain(t.train);
+}
 let trainType = params.get('train') || save.train || 'electric';
 if (trainType !== 'steam') trainType = 'electric';
 let train = electric.train;
@@ -92,6 +104,14 @@ const game = {
   honked: new Set(),
   audio,
   cameraPos: new THREE.Vector3(),
+  // In the engine shed yard.
+  water: 0.2, // how full the tender is (steam only; it never runs out)
+  waterFilled: false,
+  coupling: false, // creeping up to the coaches to hook on
+  fetch: startAt === 'shed', // off to fetch the coaches (shows the way to them)
+  hooked: false, // just hooked up to the coaches in the yard
+  aligning: false, // creeping up to line the tender up with the water tower
+  backView: 'outside', // where to go back to after the water tower or turntable
   // Steam engine only.
   fireDoor: false,
   pressure: 0.85,
@@ -143,9 +163,7 @@ function setTrainType(type) {
   chosen.train.setActive(true);
   train = chosen.train;
   cab = chosen.cab;
-  train.s = startS;
-  train.v = 0;
-  train.place();
+  placeTrain(train);
   train.setTailLights(true);
   audio.setMode(trainType);
   document.body.classList.toggle('steam', isSteam());
@@ -158,20 +176,24 @@ function setTrainType(type) {
 }
 
 // ---------- Stations ----------
+// Stations only count with the coaches on, on the main line.
 function stationHere() {
+  if (!train.coupled || !train.onMain) return null;
   return world.stations.find((st) => st.trainAtPlatform(train)) || null;
 }
 
+// The next station the way the engine is facing (it can be turned round in the yard).
 function nextStation() {
+  const dir = train.mainDir;
   let best = null;
   for (const st of world.stations) {
-    let d = track.wrap(st.stopS - train.front);
+    let d = track.wrap((st.stopFor(dir) - train.front) * dir);
     if (d > track.length - 40) d -= track.length; // just overshot it
     if (!best || d < best.d) best = { st, d };
   }
-  const order = world.stations;
+  const order = dir > 0 ? world.stations : [...world.stations].reverse();
   const prev = order[(order.indexOf(best.st) - 1 + order.length) % order.length];
-  const seg = track.wrap(best.st.stopS - prev.stopS) || track.length;
+  const seg = track.wrap((best.st.stopFor(dir) - prev.stopFor(dir)) * dir) || track.length;
   return { ...best, progress: clamp(1 - best.d / seg, 0, 1) };
 }
 
@@ -187,6 +209,11 @@ function toggleDoors() {
     audio.buzz();
     return;
   }
+  if (!train.coupled) {
+    say('Hook up the coaches first 🔗');
+    audio.buzz();
+    return;
+  }
   const st = stationHere();
   if (!st) {
     say('Doors open at stations 🚉');
@@ -195,7 +222,7 @@ function toggleDoors() {
   }
   game.doorsOpen = true;
   game.doorStation = st;
-  train.setDoors(true, st.side);
+  train.setDoors(true, st.side * train.mainDir);
   if (isSteam()) audio.clunk();
   else {
     audio.pssh();
@@ -360,6 +387,7 @@ steam.cab.onAction = handleAction;
 const hornName = () => (isSteam() ? 'whistle' : 'horn');
 
 function whistleAhead() {
+  if (train.mainDir < 0 || !train.onMain) return -1; // the boards face trains going the usual way
   for (let i = 0; i < world.whistleBoards.length; i++) {
     const d = track.wrap(train.front - world.whistleBoards[i]);
     if (d < 260) return i; // passed the board recently
@@ -383,6 +411,8 @@ function guidance(next, here) {
     return { msg: 'All aboard! Close the doors 🚪', hint: 'doors' };
   }
   if (game.messageTimer > 0) return { msg: game.message, hint: null };
+  const yg = yardGuidance(moving);
+  if (yg) return yg;
   if (here && !moving && here.state === 'idle' && here.people.some((p) => p.state === 'wait')) return { msg: 'Open the doors 🚪', hint: 'doors' };
   if (here && moving && here.state === 'idle' && game.forward) {
     if (!steamy) return { msg: 'Stop here! Pull the lever ⬇️', hint: 'lever' };
@@ -417,7 +447,359 @@ function guidance(next, here) {
     return { msg: 'Push the lever up to go! ⬆️', hint: 'lever' };
   }
   if (!game.forward) return { msg: 'Going backwards ⬇️', hint: null };
+  if (!train.coupled && train.onMain) return { msg: 'Your coaches are waiting in the yard 🔗', hint: null };
   return { msg: '', hint: null };
+}
+
+// ---------- The engine shed yard ----------
+// What the yard buttons can do right now (worked out every frame).
+const acts = { points: null, unhook: false, hook: false, water: null, turn: false };
+
+// The tender's water filler, compared with the water tower: off = metres still to go.
+function waterSpot() {
+  if (!isSteam()) return null;
+  const f = train.locate(train.cars[1], -3.2);
+  if (!f || f.con !== train.engine || f.path !== yard.shedRoad) return null;
+  return { off: yard.towerS - f.s, d: f.d };
+}
+
+function onTurntable() {
+  return !train.coupled && train.engine.route.onlyOn(yard.bridge) && !train.rake.route.touches(yard.bridge);
+}
+
+// The turntable can also be turned with nothing on it, from an engine waiting close by.
+function besideTurntable() {
+  const r = train.engine.route;
+  return !train.coupled && !r.touches(yard.bridge) && !train.rake.route.touches(yard.bridge) && yard.nearTurntable(r);
+}
+
+// Which way the coaches are from the engine, following the points as they're set.
+function coachesWhere() {
+  if (train.coupled) return null;
+  let best = null;
+  for (const [way, e] of [
+    ['ahead', train.frontEnd()],
+    ['back', train.rearEnd()],
+  ]) {
+    const d = train.rake.route.hitDistance(yard.net.walk(e.path, e.s, e.dir, 600, false));
+    if (d < Infinity && (!best || d < best.d)) best = { way, d };
+  }
+  return best;
+}
+
+// The control that makes the train go: the lever, or the regulator (after the brake is off).
+function goHint() {
+  if (!isSteam()) return 'lever';
+  return cab.drive().brake > 0 ? 'brake' : 'regulator';
+}
+
+// Main line points go back to the main line once the train has gone through them.
+function springPoints() {
+  for (const j of yard.net.junctions) {
+    if (!j.springBack) continue;
+    const busy = train.pointsLocked(j);
+    if (j.wasBusy && !busy && j.state === 'branch') j.state = 'main';
+    j.wasBusy = busy;
+  }
+}
+
+function updateActs() {
+  const still = train.speed < 0.05 && !game.coupling && !game.aligning;
+  const special = SPECIAL.includes(game.view);
+  const p = special ? null : train.pointsAhead(game.forward ? 1 : -1);
+  acts.points = p && p.at < 250 ? p : null;
+  acts.unhook = still && !special && train.coupled && !game.doorsOpen && !game.doorsBusy && !train.engine.route.touches(track);
+  acts.hook = still && !special && !train.coupled && train.rakeGap() < train.gap + 4;
+  const w = still && !special ? waterSpot() : null;
+  acts.water = w && Math.abs(w.off) < 9 ? w : null;
+  acts.turn = still && !special && (onTurntable() || besideTurntable());
+  // Once the turntable has been used, stop suggesting it until the engine has driven off.
+  if (!train.engine.route.touches(yard.bridge)) ttState.used = false;
+  if (train.coupled) game.fetch = false;
+  // Just hooked up in the yard: the way out is engine first.
+  if (game.hooked && (!train.coupled || train.onMain || (train.speed > 0.3 && game.forward))) game.hooked = false;
+}
+
+function yardGuidance(moving) {
+  if (game.view === 'water') {
+    if (game.water >= 1) return { msg: 'The tank is full! Tap ✅', hint: 'wp-done' };
+    if (!yard.spoutOver) return { msg: 'Swing the spout over the tender ↔️', hint: 'wp-swing' };
+    return { msg: 'Hold the pump to fill up 💪', hint: 'wp-pump' };
+  }
+  if (game.view === 'turntable') {
+    if (ttState.turned && yard.lineup()) return { msg: 'Engine turned round! Tap ✅', hint: 'tt-done' };
+    if (!train.engine.route.touches(yard.bridge)) {
+      return yard.lineup() ? { msg: `Lined up with ${yard.lineup().name}! Tap ✅`, hint: 'tt-done' } : { msg: 'Hold ↺ or ↻ to line it up', hint: null };
+    }
+    if (game.fetch && yard.lineup() && yard.lineup().path === yard.shedRoad) return { msg: 'Lined up with the Shed road! Tap ✅', hint: 'tt-done' };
+    return { msg: game.fetch ? 'Hold ↺ or ↻ to line up with the Shed road' : 'Hold ↺ or ↻ to turn the engine', hint: null };
+  }
+  if (game.coupling) return { msg: 'Hooking up the coaches… 🔗', hint: null };
+  if (game.aligning) return { msg: 'Lining up with the water tower… 💧', hint: null };
+  if (acts.water && game.water < 1) return { msg: 'Fill up with water! 💧', hint: 'act-water' };
+  // In a shed: out on to the turntable (if it's lined up with this shed).
+  const stall = !train.coupled && !moving ? yard.stallOf(train.engine.route) : null;
+  if (stall) {
+    const lined = yard.lineup() && yard.lineup().path === stall.path;
+    if (!lined) return { msg: 'Line the turntable up with the shed 🔄', hint: 'act-turn' };
+    const outwards = train.frontEnd().dir < 0; // the turntable is at the start of the shed road
+    if (outwards === game.forward) return { msg: 'Drive out on to the turntable 🔄', hint: goHint() };
+    return { msg: game.forward ? 'Set the arrow to go backwards ⬇️' : 'Set the arrow to go forwards ⬆️', hint: 'reverser' };
+  }
+  if (acts.turn && onTurntable() && !ttState.used) {
+    return { msg: game.fetch ? 'Turn the turntable to the shed road 🔄' : 'Turn the engine round! 🔄', hint: 'act-turn' };
+  }
+  if (acts.hook) return { msg: 'Hook up the coaches 🔗', hint: 'act-hook' };
+  if (train.coupled && train.speed < 0.05 && train.engine.route.touches(yard.bridge)) {
+    return { msg: 'Leave the coaches behind to use the turntable 🔗', hint: null };
+  }
+  if (!train.coupled && train.speed < 0.05 && train.engine.route.touches(yard.bridge) && !train.engine.route.onlyOn(yard.bridge)) {
+    return { msg: 'Drive right on to the turntable', hint: null };
+  }
+  // Coming up to the water tower.
+  const w = waterSpot();
+  if (w && moving && game.water < 1 && Math.abs(w.off) < 40) return { msg: 'Stop at the water tower 💧', hint: null };
+  // Coming up to the coaches board.
+  if (train.coupled && moving) {
+    const f = train.frontEnd();
+    if (f.path === yard.road && f.dir > 0) {
+      const d = yard.coachStopS - f.s;
+      if (d > -8 && d < 70) return { msg: d > 4 ? 'Stop by the COACH PARK board 🛑' : 'Stop here to leave the coaches 🛑', hint: null };
+    }
+  }
+  if (game.hooked && !moving && !game.forward) return { msg: 'Set the arrow to go forwards ⬆️', hint: 'reverser' };
+  if (acts.unhook && !game.hooked) {
+    const f = train.frontEnd();
+    if (f.path === yard.road && f.dir > 0 && Math.abs(yard.coachStopS - f.s) < 12) return { msg: 'Unhook the coaches here? 🔗', hint: 'act-unhook' };
+  }
+  // Coaches on, but the points ahead lead back to the turntable.
+  const p = acts.points;
+  if (train.coupled && p && p.at < 80 && p.j.branch === yard.shedRoad && p.j.state === 'branch') {
+    return { msg: 'Set the points for the Main line ⬆️', hint: 'act-points' };
+  }
+  // Off to fetch the coaches: show the way.
+  if (game.fetch && !train.coupled) {
+    const c = coachesWhere();
+    if (c && moving && c.d < 40 && train.speed > 2.5) return { msg: 'Gently on to the coaches… 🔗', hint: null };
+    if (c && !moving) {
+      const backwards = c.way === 'back';
+      if (backwards === game.forward) return { msg: backwards ? 'Set the arrow to go backwards ⬇️' : 'Set the arrow to go forwards ⬆️', hint: 'reverser' };
+      return { msg: backwards ? 'Back up to your coaches ⬇️' : 'Drive on to your coaches 🔗', hint: goHint() };
+    }
+  }
+  return null;
+}
+
+// The points button: shows (and changes) the next set of points ahead.
+function pointsLabel(j) {
+  const branch = j.state === 'branch';
+  return { ico: branch ? (j.side > 0 ? '↗️' : '↖️') : '⬆️', lbl: branch ? j.branchName : j.mainName };
+}
+
+function togglePoints() {
+  const p = acts.points;
+  if (!p) return;
+  const j = p.j;
+  if (train.pointsLocked(j)) {
+    say("Can't change them under a train! 🚂", 2);
+    audio.buzz();
+    return;
+  }
+  j.state = j.state === 'branch' ? 'main' : 'branch';
+  audio.points();
+  flash('act-points');
+  say(`Points set for ${pointsLabel(j).lbl} ${pointsLabel(j).ico}`, 2);
+}
+
+function flash(id) {
+  const b = $(id);
+  b.classList.remove('flash');
+  void b.offsetWidth;
+  b.classList.add('flash');
+}
+
+let actsShown = '';
+function drawActs(g) {
+  const p = acts.points;
+  const key = [
+    p ? `${p.j.id}:${p.j.state}:${train.pointsLocked(p.j)}` : '-',
+    acts.unhook,
+    acts.hook,
+    !!acts.water,
+    acts.turn,
+    g.hint,
+  ].join('|');
+  if (key === actsShown) return;
+  actsShown = key;
+  const show = (id, on) => $(id).classList.toggle('show', !!on);
+  show('act-points', p);
+  if (p) {
+    const l = pointsLabel(p.j);
+    const b = $('act-points');
+    b.querySelector('.ico').textContent = l.ico;
+    b.querySelector('.lbl').textContent = l.lbl;
+    b.classList.toggle('branch', p.j.state === 'branch');
+    b.classList.toggle('locked', train.pointsLocked(p.j));
+  }
+  show('act-unhook', acts.unhook);
+  show('act-hook', acts.hook);
+  show('act-water', acts.water);
+  show('act-turn', acts.turn);
+  for (const id of ['act-points', 'act-unhook', 'act-hook', 'act-water', 'act-turn', 'wp-swing', 'wp-pump', 'wp-done', 'tt-done']) $(id).classList.toggle('hint', g.hint === id);
+}
+
+function unhook() {
+  if (!acts.unhook) return;
+  if (train.uncouple()) {
+    audio.couple();
+    say('Coaches unhooked! 🔗', 2.2);
+    if (train.viewCar) updateOutsideCamera(0, true);
+  }
+}
+
+function hookUp() {
+  if (!acts.hook) return;
+  game.coupling = true;
+}
+
+// Creep the last little bit to the coaches or the water tower, then do the job.
+function creep(dt) {
+  if (game.coupling) {
+    if (train.rakeGap() > train.gap + 5) game.coupling = false;
+    else if (train.creepToRake(dt)) {
+      game.coupling = false;
+      if (train.couple()) {
+        audio.couple();
+        game.hooked = true;
+        say('Hooked up! All together again 🔗', 2.5);
+      }
+    }
+  }
+  if (game.aligning) {
+    const w = waterSpot();
+    if (!w) game.aligning = false;
+    else {
+      const step = Math.sign(w.off) * Math.min(Math.abs(w.off), 2.2 * dt);
+      const moved = train.moveEngine(step * w.d * train.lead.o);
+      if (Math.abs(w.off) < 0.01 || moved === 0) {
+        game.aligning = false;
+        openWater();
+      }
+    }
+  }
+}
+
+// ---- Water tower ----
+const waterState = { pumping: false, flow: 0 };
+function openWater() {
+  if (!SPECIAL.includes(game.view)) game.backView = game.view;
+  waterState.pumping = false;
+  yard.spoutTarget = 0;
+  setView('water');
+}
+function swingSpout() {
+  yard.spoutTarget = yard.spoutTarget > 0.5 ? 0 : 1;
+  audio.clunk();
+  flash('wp-swing');
+}
+function leaveSpecial() {
+  waterState.pumping = false;
+  ttState.spin = 0;
+  yard.spoutTarget = 0;
+  if (game.view === 'turntable' && !yard.lineup()) yard.snap(Math.PI);
+}
+function closeSpecial() {
+  if (game.view === 'turntable') ttState.used = true;
+  leaveSpecial();
+  setView(game.backView || 'outside');
+}
+
+function updateWater(dt) {
+  const inView = game.view === 'water';
+  const pumping = inView && waterState.pumping;
+  if (pumping) yard.pumpPhase += dt * 7;
+  waterState.flow = damp(waterState.flow, pumping ? 1 : 0, 6, dt);
+  const filler = isSteam() ? train.fillerPos() : null;
+  const into = yard.spoutOver && filler && yard.fillerLinedUp(filler);
+  yard.pour(dt, waterState.flow, yard.spoutOver ? (into ? filler.y : 0.6) : 0.05);
+  if (pumping && waterState.flow > 0.4) {
+    if (into && game.water < 1) {
+      game.water = Math.min(1, game.water + dt * 0.1);
+      if (game.water >= 1) {
+        waterState.pumping = false;
+        game.waterFilled = true;
+        $('wp-pump').classList.remove('held');
+        say('Tank full! 💧', 2);
+        award();
+      }
+    } else if (!yard.spoutOver && game.messageTimer <= 0) say('Oops! Swing the spout over the tender ↔️', 2);
+  }
+  if (inView) {
+    $('gauge').querySelector('.fill').style.height = `${Math.round(game.water * 100)}%`;
+    $('gauge').classList.toggle('full', game.water >= 1);
+  }
+  // A full tank stays full until the engine goes back out on the main line, ready for next time.
+  if (game.waterFilled && train.onMain) {
+    game.waterFilled = false;
+    game.water = 0.2;
+  }
+}
+
+// ---- Turntable ----
+const ttState = { spin: 0, start: null, turned: false, used: false };
+function openTurntable() {
+  if (!SPECIAL.includes(game.view)) game.backView = game.view;
+  ttState.spin = 0;
+  ttState.turned = false;
+  ttState.start = new THREE.Vector3(0, 0, 1).applyQuaternion(train.cars[0].group.quaternion);
+  setView('turntable');
+}
+yard.onLocked = () => {
+  audio.clunk();
+  const tr = yard.lineup();
+  if (!tr || game.view !== 'turntable') return;
+  const now = new THREE.Vector3(0, 0, 1).applyQuaternion(train.cars[0].group.quaternion);
+  if (!ttState.turned && ttState.start && now.dot(ttState.start) < -0.8) {
+    ttState.turned = true;
+    say('Engine turned round! 🔄', 2.5);
+    award();
+  } else say(`Lined up with ${tr.name} ✅`, 2);
+};
+let ttShown = '';
+function updateTurntable(dt) {
+  const inView = game.view === 'turntable';
+  if (inView && ttState.spin) yard.spin(ttState.spin * 0.45 * dt);
+  const motor = inView && ttState.spin ? 1 : yard.ttTarget !== null ? 0.6 : 0;
+  audio.setYard(waterState.flow * (yard.spoutOver ? 1 : 0.7), motor);
+  if (!inView) return;
+  const tr = yard.lineup();
+  const text = tr ? `${tr.name} ✅` : ttState.spin || yard.ttTarget !== null ? 'Turning…' : 'Not lined up';
+  if (text !== ttShown) {
+    ttShown = text;
+    $('tt-status').textContent = text;
+    $('tt-status').classList.toggle('lined', !!tr);
+  }
+}
+
+function spinStart(dir) {
+  if (game.view !== 'turntable') return;
+  ttState.spin = dir;
+  yard.ttTarget = null;
+}
+function spinEnd() {
+  if (!ttState.spin) return;
+  ttState.spin = 0;
+  yard.snap(0.4);
+}
+
+// Close-up cameras.
+const yardLook = new THREE.Vector3();
+function updateYardCamera(dt, instant = false) {
+  const c = game.view === 'water' ? yard.waterCamera() : yard.turntableCamera();
+  const k = instant ? 1 : 1 - Math.exp(-dt * 3);
+  outsideCam.position.lerp(c.pos, k);
+  yardLook.lerp(c.look, k);
+  outsideCam.lookAt(yardLook);
 }
 
 // ---------- HUD ----------
@@ -473,6 +855,7 @@ function updateLookButton() {
 // ---------- Views ----------
 // Cab, circling outside, and (steam only) a close-up of the wheels and rods.
 const VIEWS = { electric: ['cab', 'outside'], steam: ['cab', 'outside', 'wheels'] };
+const SPECIAL = ['water', 'turntable']; // close-ups in the yard
 const VIEW_ICON = { cab: '🚂', outside: '🎥', wheels: '⚙️' };
 const orbit = { yaw: 0.9, pitch: 0.32, dist: 34, drag: null };
 
@@ -482,27 +865,40 @@ function nextView() {
 }
 
 function setView(v) {
-  if (!VIEWS[trainType].includes(v)) v = 'outside';
+  if (!VIEWS[trainType].includes(v) && !SPECIAL.includes(v)) v = 'outside';
   game.view = v;
   const inCab = v === 'cab';
+  const special = SPECIAL.includes(v);
   for (const t of [electric, steam]) {
     t.train.cars[0].body.visible = !(inCab && t.train === train);
     t.cab.rig.visible = inCab && t.train === train;
   }
-  document.body.classList.toggle('outside', !inCab);
+  document.body.classList.toggle('outside', !inCab && !special);
+  document.body.classList.toggle('special', special);
+  document.body.classList.toggle('v-water', v === 'water');
+  document.body.classList.toggle('v-turntable', v === 'turntable');
+  if (special) {
+    yardLook.copy(yard.ttCentre);
+    updateYardCamera(0, true);
+  }
   $('btn-view').textContent = VIEW_ICON[nextView()];
   if (v === 'outside') updateOutsideCamera(0, true);
   if (v === 'wheels') updateWheelCamera();
   updateLookButton();
 }
 
+let shedLook = 0;
 function updateOutsideCamera(dt, instant = false) {
-  const mid = train.cars[train.viewCar].group;
+  const mid = train.cars[train.coupled ? train.viewCar : 0].group;
   const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(mid.quaternion);
   const heading = Math.atan2(fwd.x, fwd.z);
   const yaw = heading + orbit.yaw;
   const target = mid.position.clone().setY(2.5);
-  const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(orbit.pitch), Math.sin(orbit.pitch), Math.cos(yaw) * Math.cos(orbit.pitch)).multiplyScalar(orbit.dist);
+  // Look down into the shed (its roof comes off) while the engine is inside.
+  const inShed = yard.stalls.some((st) => train.engine.route.touches(st.path) && !train.engine.route.touches(yard.bridge)) ? 1 : 0;
+  shedLook = instant ? inShed : damp(shedLook, inShed, 1.5, dt);
+  const pitch = lerp(orbit.pitch, Math.max(orbit.pitch, 0.85), shedLook);
+  const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(orbit.dist);
   const want = target.clone().add(off);
   const ground = world.height(want.x, want.z) + 1.5;
   if (want.y < ground) want.y = ground;
@@ -522,12 +918,12 @@ function nearTunnel(s) {
 // Beside the driving wheels, on the side away from any platform.
 function updateWheelCamera() {
   const loco = train.cars[0].group;
-  const centre = train.carCentre(0);
+  const centre = train.front - 8 * train.mainDir;
   let side = -1; // right-hand side
   for (const st of world.stations) {
     let d = track.wrap(centre - st.s0);
     if (d > track.length / 2) d -= track.length;
-    if (d > -80 && d < st.length + 80) side = st.side === 1 ? 1 : -1;
+    if (d > -80 && d < st.length + 80) side = st.side * train.mainDir === 1 ? 1 : -1;
   }
   const lat = lerp(4.4, 2.6, nearTunnel(centre + 7));
   loco.updateMatrixWorld();
@@ -551,6 +947,14 @@ function startOrbitDrag(id) {
   orbit.drag = { id, x: p.x, y: p.y, yaw: orbit.yaw, pitch: orbit.pitch };
 }
 let lastEmptyTap = { t: 0, x: 0, y: 0 };
+let pumpPointer = null;
+const ray = new THREE.Raycaster();
+function yardHit(e) {
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), outsideCam);
+  const hits = ray.intersectObjects([yard.spoutHit, yard.pumpHit], false);
+  if (!hits.length) return null;
+  return hits[0].object === yard.spoutHit ? 'spout' : 'pump';
+}
 el.addEventListener('contextmenu', (e) => e.preventDefault());
 el.addEventListener('pointerdown', (e) => {
   audio.resume();
@@ -570,6 +974,15 @@ el.addEventListener('pointerdown', (e) => {
     lastEmptyTap = { t: now, x: e.clientX, y: e.clientY };
     cab.look.start(e);
     el.setPointerCapture?.(e.pointerId);
+  } else if (game.view === 'water') {
+    // Tap the spout to swing it; press the pump handle to pump.
+    const hit = yardHit(e);
+    if (hit === 'spout') swingSpout();
+    else if (hit === 'pump' && game.water < 1) {
+      waterState.pumping = true;
+      pumpPointer = e.pointerId;
+      el.setPointerCapture?.(e.pointerId);
+    }
   } else if (game.view === 'outside') {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     el.setPointerCapture?.(e.pointerId);
@@ -593,6 +1006,10 @@ el.addEventListener('pointermove', (e) => {
   }
 });
 const up = (e) => {
+  if (e.pointerId === pumpPointer) {
+    waterState.pumping = false;
+    pumpPointer = null;
+  }
   cab.pointerUp(e, innerWidth, innerHeight);
   cab.look.end(e);
   if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null;
@@ -684,6 +1101,63 @@ if (document.fullscreenEnabled) {
     else document.documentElement.requestFullscreen().catch(() => {});
   });
 } else $('btn-full').remove();
+tap('act-points', togglePoints);
+tap('act-unhook', unhook);
+tap('act-hook', hookUp);
+tap('act-water', () => {
+  if (!acts.water) return;
+  audio.click();
+  if (Math.abs(acts.water.off) < 0.01) openWater();
+  else game.aligning = true;
+});
+tap('act-turn', () => {
+  if (!acts.turn) return;
+  audio.click();
+  openTurntable();
+});
+tap('wp-swing', swingSpout);
+tap('wp-done', () => {
+  audio.click();
+  closeSpecial();
+});
+tap('tt-done', () => {
+  audio.click();
+  closeSpecial();
+});
+// Buttons that work for as long as they're held down.
+function holdButton(id, down, upFn) {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.resume();
+    try {
+      b.setPointerCapture(e.pointerId);
+    } catch {
+      /* not a real pointer */
+    }
+    b.classList.add('held');
+    down();
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    b.addEventListener(ev, () => {
+      b.classList.remove('held');
+      upFn();
+    });
+  }
+}
+holdButton(
+  'wp-pump',
+  () => {
+    if (game.water >= 1) {
+      say('The tank is full already! 💧', 2);
+      return;
+    }
+    waterState.pumping = true;
+  },
+  () => (waterState.pumping = false),
+);
+holdButton('tt-left', () => spinStart(-1), spinEnd);
+holdButton('tt-right', () => spinStart(1), spinEnd);
 tap('oc-up', () => cab.stepLever(1));
 tap('oc-down', () => cab.stepLever(-1));
 $('oc-bell').addEventListener('pointerdown', (e) => {
@@ -703,6 +1177,8 @@ for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('oc-horn').ad
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    waterState.pumping = false;
+    ttState.spin = 0;
     audio.hornOff();
     audio.whistleOff();
     game.whistling = false;
@@ -739,6 +1215,20 @@ for (const b of document.querySelectorAll('.train-pick')) {
     if (game.played) resetJourney();
   });
 }
+// Where to start: at the station, or in the engine shed.
+for (const b of document.querySelectorAll('.start-pick')) {
+  b.classList.toggle('selected', b.dataset.at === startAt);
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (game.started || b.dataset.at === startAt) return;
+    startAt = b.dataset.at;
+    save.start = startAt;
+    writeSave();
+    for (const x of document.querySelectorAll('.start-pick')) x.classList.toggle('selected', x.dataset.at === startAt);
+    resetJourney();
+    updateOutsideCamera(0, true);
+  });
+}
 $('title').textContent = CONFIG.title;
 
 function start() {
@@ -769,7 +1259,11 @@ $('go').addEventListener('click', start);
 let resumeView = 'cab';
 function openMenu() {
   if (!game.started) return;
-  resumeView = game.view;
+  resumeView = SPECIAL.includes(game.view) ? game.backView : game.view;
+  leaveSpecial();
+  game.coupling = false;
+  game.aligning = false;
+  audio.setYard(0, 0);
   game.started = false;
   audio.hornOff();
   audio.whistleOff();
@@ -804,7 +1298,27 @@ function resetJourney() {
     t.cab.resetControls();
   }
   for (const st of world.stations) st.reset();
-  Object.assign(game, { onboard: 0, forward: true, fireDoor: false, pressure: 0.85, needCoal: false, coalDone: false, safety: 0, power: 0, greeted: false });
+  // Points back to the main line and the turntable lined up with the shed road.
+  for (const j of yard.net.junctions) j.state = 'main';
+  yard.resetTurntable();
+  for (const t of [electric, steam]) placeTrain(t.train);
+  Object.assign(game, {
+    onboard: 0,
+    forward: true,
+    fireDoor: false,
+    pressure: 0.85,
+    needCoal: false,
+    coalDone: false,
+    safety: 0,
+    power: 0,
+    greeted: false,
+    water: 0.2,
+    waterFilled: false,
+    coupling: false,
+    aligning: false,
+    fetch: startAt === 'shed',
+    hooked: false,
+  });
   game.honked.clear();
   resumeView = 'cab';
   $('go').textContent = "▶\u00a0 Let's go!";
@@ -832,19 +1346,38 @@ function updateSteam(dt, regulator) {
 function step(dt) {
   const steamy = isSteam();
   const d = cab.drive();
-  const power = steamy ? updateSteam(dt, d.power) : d.power;
-  const brake = d.brake;
+  let power = steamy ? updateSteam(dt, d.power) : d.power;
+  let brake = d.brake;
+  // Hold the train still at the water tower and on the turntable, and while creeping.
+  const held = SPECIAL.includes(game.view) || game.coupling || game.aligning;
+  if (held) {
+    power = 0;
+    brake = 1;
+  }
   game.power = power;
   game.messageTimer -= dt;
 
   prevV = train.v;
   if (steamy) train.gearTarget = game.forward ? 1 : -1;
+  creep(dt);
   train.update(dt, power, brake, game.forward ? 1 : -1, !game.doorsOpen && !game.doorsBusy);
   const accel = (train.v - prevV) / Math.max(dt, 1e-4);
   if (game.doorsOpen && !game.doorsBusy && train.speed > 0.5) closeDoors();
+  if (train.bump > 0) {
+    // Ran into the buffers or the coaches.
+    if (train.bump > 0.4) audio.bump(train.bump / 5);
+    if (train.bump > 2.5) say('Bump! Gently does it 😮', 2);
+    train.bump = 0;
+  }
+  yard.update(dt, lerp(1, 0.3, env.night));
+  updateWater(dt);
+  updateTurntable(dt);
+  springPoints();
+  updateActs();
 
-  const tunnel = game.view === 'cab' ? world.tunnelFactor(train.front - 2) : 0;
-  const inTunnel = world.tunnelFactor(train.front - 2);
+  const ahead = train.front - 2 * train.mainDir;
+  const tunnel = game.view === 'cab' ? world.tunnelFactor(ahead) : 0;
+  const inTunnel = world.tunnelFactor(ahead);
   const joint = audio.update(dt, {
     speed: train.speed,
     power: game.doorsOpen ? 0 : power,
@@ -859,7 +1392,7 @@ function step(dt) {
   cab.setStates(game);
   cab.update(dt, {
     speed: train.speed,
-    curvature: track.curvature(train.front - 8),
+    curvature: train.curvature(),
     accel,
     joint,
     rain: env.rain * (1 - inTunnel),
@@ -875,6 +1408,7 @@ function step(dt) {
   const g = guidance(next, here);
   cab.setHint(g.hint);
   setBanner(g.msg);
+  drawActs(g);
   dmiTimer -= dt;
   if (dmiTimer <= 0) {
     dmiTimer = 0.15;
@@ -885,7 +1419,7 @@ function step(dt) {
 
 function updateTrainFx(dt) {
   if (!isSteam()) return;
-  const dark = world.tunnelFactor(train.front - 10);
+  const dark = world.tunnelFactor(train.front - 10 * train.mainDir);
   train.updateFx(dt, {
     power: game.started ? game.power : 0,
     whistle: game.whistling,
@@ -909,15 +1443,18 @@ function frame(now) {
     world.update(dt, clock.time, train, game);
   }
   updateTrainFx(dt);
+  if (!game.started) yard.update(dt, lerp(1, 0.3, env.night));
   updateLookButton();
 
   const inCab = game.started && game.view === 'cab';
   const cam = inCab ? cab.camera : outsideCam;
+  yard.showRoofs(inCab ? null : yard.stalls.find((st) => train.engine.route.touches(st.path)));
   if (game.view === 'wheels' && game.started) updateWheelCamera();
+  else if (SPECIAL.includes(game.view) && game.started) updateYardCamera(dt);
   else if (!inCab) updateOutsideCamera(dt);
   cam.updateMatrixWorld();
   cam.getWorldPosition(game.cameraPos);
-  const focus = inCab ? train.cars[0].group.position : train.cars[train.viewCar].group.position;
+  const focus = inCab || !train.coupled ? train.cars[0].group.position : train.cars[train.viewCar].group.position;
   env.update(dt, game.cameraPos, focus, tunnel);
   world.setNight(env.night);
   train.setHeadlights(game.headlights, env.night);
@@ -978,6 +1515,8 @@ window.game = {
   electric,
   steam,
   world,
+  yard,
+  acts,
   env,
   track,
   audio,

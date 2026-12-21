@@ -97,6 +97,19 @@ export class Sound {
     this.roar = this.loopNoise('lowpass', 380, 0.5);
     this.safety = this.loopNoise('highpass', 2200, 0.4);
 
+    // Yard: water pouring into the tender, and the turntable's motor.
+    this.pour = this.loopNoise('bandpass', 900, 0.5);
+    this.motor = ctx.createOscillator();
+    this.motor.type = 'sawtooth';
+    this.motor.frequency.value = 55;
+    this.motorFilter = ctx.createBiquadFilter();
+    this.motorFilter.type = 'lowpass';
+    this.motorFilter.frequency.value = 260;
+    this.motorGain = ctx.createGain();
+    this.motorGain.gain.value = 0;
+    this.motor.connect(this.motorFilter).connect(this.motorGain).connect(this.master);
+    this.motor.start();
+
     this.ready = true;
   }
 
@@ -440,10 +453,50 @@ export class Sound {
     this.tone(t + 0.6, 2093, 0.8, { gain: 0.06 });
   }
 
-  crossingDing(vol) {
-    if (!this.ready || vol <= 0.01) return;
+  // Water splashing (0..1) and the turntable motor (0..1).
+  setYard(pour, motor) {
+    if (!this.ready) return;
     const t = this.now;
-    this.tone(t, 960, 0.35, { gain: 0.16 * vol });
-    this.tone(t, 1920, 0.2, { gain: 0.05 * vol });
+    this.pour.g.gain.setTargetAtTime(pour * 0.16, t, 0.12);
+    this.pour.f.frequency.setTargetAtTime(700 + Math.random() * 500, t, 0.05);
+    this.motorGain.gain.setTargetAtTime(motor * 0.05, t, 0.15);
+    this.motor.frequency.setTargetAtTime(48 + motor * 14, t, 0.2);
+  }
+
+  // The points moving over: a clack and a little whirr.
+  points() {
+    if (!this.ready) return;
+    const t = this.now;
+    this.noise(t, 0.25, { type: 'bandpass', freq: 600, q: 2, gain: 0.12, attack: 0.05 });
+    this.tone(t + 0.22, 330, 0.09, { type: 'square', gain: 0.08, endFreq: 160 });
+    this.noise(t + 0.22, 0.05, { type: 'bandpass', freq: 2600, gain: 0.3 });
+  }
+
+  // Running into the buffers or the coaches.
+  bump(k = 1) {
+    if (!this.ready) return;
+    const t = this.now;
+    k = Math.min(1, 0.3 + k);
+    this.tone(t, 120, 0.25, { gain: 0.5 * k, endFreq: 45 });
+    this.noise(t, 0.12, { type: 'lowpass', freq: 900, gain: 0.45 * k });
+    this.noise(t + 0.01, 0.05, { type: 'bandpass', freq: 3200, gain: 0.25 * k });
+  }
+
+  // Couplings going on or off: a metal clank.
+  couple() {
+    if (!this.ready) return;
+    const t = this.now;
+    this.tone(t, 520, 0.18, { type: 'triangle', gain: 0.18, endFreq: 380 });
+    this.tone(t, 1240, 0.12, { gain: 0.06 });
+    this.noise(t, 0.06, { type: 'bandpass', freq: 2400, gain: 0.3 });
+    this.tone(t + 0.12, 200, 0.12, { gain: 0.25, endFreq: 90 });
+  }
+
+  // The level crossing bell. vol 0..1; pitch > 1 when coming towards it (the Doppler effect).
+  crossingDing(vol, pitch = 1) {
+    if (!this.ready || vol <= 0.005) return;
+    const t = this.now;
+    this.tone(t, 960 * pitch, 0.35, { gain: 0.18 * vol });
+    this.tone(t, 1920 * pitch, 0.2, { gain: 0.055 * vol });
   }
 }

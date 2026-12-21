@@ -4,6 +4,7 @@ import { UP, lerp, smoothstep, rng, build, box, cyl, vcMat, canvasTexture, EMOJI
 import { RAIL_TOP } from './track.js';
 import { Station } from './stations.js';
 import { Crossing } from './crossing.js';
+import { Yard } from './yard.js';
 
 const TERRAIN_W = 2000;
 const TERRAIN_D = 1600;
@@ -36,9 +37,11 @@ export class World {
     this.updaters = [];
 
     this.makeLayout();
+    this.yard = new Yard(this);
     this.buildTerrain();
     this.buildWater();
     this.buildTrack();
+    this.yard.build(scene);
     this.buildTunnel();
     this.buildBridge();
     this.stations = this.layout.stations.map((def, i) => new Station(this, def, i));
@@ -122,6 +125,7 @@ export class World {
     h += 34 * Math.exp(-(dt * dt) / (110 * 110));
 
     h = lerp(-0.25, h, smoothstep(14, 60, this.track.distance(x, z)));
+    if (this.yard) h = lerp(-0.25, h, smoothstep(0, 30, this.yard.padDistance(x, z)));
     h = lerp(-0.25, h, smoothstep(7, 22, this.roadDist(x, z)));
     h = lerp(-5.5, h, smoothstep(8, 24, this.riverDist(x, z)));
     h = lerp(-6, h, smoothstep(this.lake.r - 10, this.lake.r + 18, this.lakeDist(x, z)));
@@ -391,6 +395,7 @@ export class World {
   okForScenery(x, z, trackGap = 18) {
     if (Math.abs(x) > TERRAIN_W / 2 - 20 || Math.abs(z) > TERRAIN_D / 2 - 20) return false;
     if (this.track.distance(x, z) < trackGap) return false;
+    if (this.yard.padDistance(x, z) < trackGap - 8) return false;
     if (this.roadDist(x, z) < 10) return false;
     if (this.riverDist(x, z) < 24) return false;
     if (this.lakeDist(x, z) < this.lake.r + 14) return false;

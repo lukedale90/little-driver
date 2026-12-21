@@ -7,7 +7,14 @@ There are two trains to pick on the start screen:
 - **Modern**: an electric train with one big lever, push-buttons and switches.
 - **Steam**: a big black steam engine with a tender and two coaches. It has moving pistons and rods, a firebox to stoke, and a whistle.
 
+The start screen also asks where to begin:
+
+- **At the station**: the train is ready at the platform with its coaches on.
+- **In the engine shed**: the engine is on its own inside the shed, and the coaches are waiting in the coach park. Hints at the top show the way to fetch them: out on to the turntable, round to the shed road, back down to the coaches and **Hook up**, then set the points for the main line.
+
 Open the doors at stations so passengers can get on, and sound the horn or whistle whenever you like. Each station stop earns a star.
+
+Between Puddle Lane and the river bridge there's an engine shed yard. Set the points to go in, leave the coaches behind, fill the steam engine's tender at the water tower, and turn the engine round on the turntable.
 
 ## Running it
 
@@ -49,9 +56,40 @@ Vite prints a `Network:` address such as `http://192.168.x.x:5173`. Open that on
 
 In either cab, drag on the window to look around. You can't turn far enough to get lost. In the steam engine, looking all the way left or right makes the driver lean out of the window to watch the wheels and rods. When you're looking away, a 👀 button appears at the top. Tap it, or double-tap the screen, to look straight ahead again.
 
+## The engine shed yard
+
+Just after Puddle Lane, a set of points leads off the main line into the yard. Points are shown as a button under the message at the top whenever there's a set ahead. It shows which way they're set (⬆️ straight on, ↗️ or ↖️ off to the side), and you tap it to change them. There's an arrow sign beside the track at each set too. You can't change points with a train standing on them. Points you run through from the other end switch over by themselves, so the train never comes off the rails. The two sets on the main line go back to **Main line** by themselves once the train has gone through, so you only visit the yard when you choose to.
+
+There are two engine sheds, one either side of the shed road, both reached from the turntable. When you watch an engine inside a shed from outside, the shed's roof comes off so you can see in.
+
+Off the main line the trains are limited to 25 km/h, and they stop with a bump at buffers, at the edge of the turntable if it isn't lined up, or against the coaches.
+
+More buttons appear at the top when you've stopped in the right place:
+
+| Button | When | What it does |
+|---|---|---|
+| 🔗 Unhook | Stopped anywhere in the yard with the coaches on | Leaves the coaches where they are. The engine (steam engine and tender, or the modern train's front car) can drive off on its own. |
+| 🔗 Hook up | Stopped close to the coaches | Creeps up to the coaches and couples on. You can hook on at either end. |
+| 💧 Water | Steam engine stopped with the tender beside the water tower | Lines the tender up and switches to a close-up of the tower. |
+| 🔄 Turntable | Engine on its own, right on the turntable or waiting just beside it | Switches to a view from above the turntable. From beside it you can turn the empty turntable to line it up with your track. |
+
+**At the water tower**: tap ↔️ (or the spout itself) to swing the spout over the tender, then hold 💪 (or the pump handle) to pump. The gauge on the left fills up, and a full tank earns a star. Water only goes in when the spout is over the tender. The water never runs out and doesn't change how the engine drives. The tank stays full while you're in the yard and is ready to fill again next time you come back from the main line. Tap ✅ when you're done.
+
+**On the turntable**: hold ↺ or ↻ to spin it. Let go and it settles on the nearest track, with a green lamp showing which one it's lined up with. Turning the engine right round earns a star. Tap ✅ when you're done. The far end of the turntable is a dead end, so to get on, drive slowly onto it until it stops.
+
+A whole yard visit goes like this:
+
+1. Leaving Puddle Lane, set the points to **Engine sheds**.
+2. Stop by the **COACH PARK** board and **Unhook**.
+3. Drive on, set the points to **Turntable**, and stop at the water tower to fill up.
+4. Drive onto the turntable and turn the engine round.
+5. Drive back down the shed road. At the next points choose **Run round**, which takes you past the coaches.
+6. Stop once you're past the points at the far end, set them back to **Coach park**, and reverse gently onto the coaches. **Hook up**.
+7. Drive out onto the main line. The train now goes round the other way, and every station has a stop board for that direction too.
+
 ## Buttons along the top
 
-- 🏠 (top left) goes back to the start screen to pick a different train or colour. Stars are kept. Picking a different train starts it at the first station.
+- 🏠 (top left) goes back to the start screen to pick a different train, colour or starting place. Stars are kept. Picking a different train or starting place starts the journey again from there.
 - 🎥 switches views. The steam train has three: the cab, outside, and a close-up of the wheels and rods (⚙️).
 - 🌙 day and night.
 - 🌧️ / ❄️ / 🌤️ cycles the weather: sunshine, rain and snow. In the snow everything turns white and the lake freezes.
@@ -93,17 +131,17 @@ To host it somewhere else, run `npm run build` and upload the `dist` folder to a
 ## How it's built
 
 - [Three.js](https://threejs.org) for the 3D. Everything is made from simple shapes in code, so there are no model files.
-- All the sounds are made with the Web Audio API: horn, whistle, chuffs, rail clickety-clack, door chimes, level crossing bells. There are no sound files either.
-- The train runs along a single looping curve. Its position is just "metres along the track", which keeps the physics simple and means it can't derail.
+- All the sounds are made with the Web Audio API: horn, whistle, chuffs, rail clickety-clack, door chimes, level crossing bells. There are no sound files either. The level crossing bell is quiet from far away, loudest right at the crossing, and drops in pitch as you go past (the Doppler effect).
+- The railway is a small network of paths (the main loop, the yard roads and the turntable bridge) joined by points. A train's position is just "metres along" a chain of those paths, which keeps the physics simple and means it can't derail. When the coaches are unhooked they keep their own chain.
 - The steam engine's rods are driven by real crank geometry from how far the wheels have turned, so the pistons, connecting rods and valve gear move just like the real thing.
 
 | File | What's in it |
 |---|---|
-| `src/main.js` | Game loop, input, doors and stations logic, steam pressure, hints |
+| `src/main.js` | Game loop, input, doors and stations logic, steam pressure, hints, yard buttons and close-ups |
 | `src/cab.js` | The modern cab interior and its controls |
 | `src/steamCab.js` | The steam cab: backhead, firebox, shovel, regulator, brake, cords |
 | `src/look.js` | Limited look-around and leaning out of the window |
-| `src/train.js` | Shared train physics, and the modern train's outside |
+| `src/train.js` | Shared train physics, coupling and unhooking, and the modern train's outside |
 | `src/steam.js` | The steam engine, tender and coaches, rods and valve gear, smoke and steam |
 | `src/particles.js` | Smoke, steam and spark puffs |
 | `src/world.js` | Terrain, track, tunnel, bridge, trees, houses, animals |
@@ -111,4 +149,6 @@ To host it somewhere else, run `npm run build` and upload the `dist` folder to a
 | `src/crossing.js` | The level crossing, its barriers and the cars |
 | `src/env.js` | Sky, day/night, rain and snow |
 | `src/audio.js` | Sounds |
-| `src/track.js` | The track curve and helpers for placing things along it |
+| `src/track.js` | The track curves and helpers for placing things along them |
+| `src/network.js` | Points, the turntable, and moving along the network |
+| `src/yard.js` | The engine shed yard: its tracks, sheds, water tower, turntable and points signs |

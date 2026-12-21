@@ -22,6 +22,25 @@
         <div id="stars"><span class="star">⭐</span><span id="stars-count">0</span></div>
       </div>
       <div id="banner"></div>
+      <div id="actions">
+        <button id="act-points" class="act points" aria-label="Change the points"><span class="ico">⬆️</span><span class="lbl">Main line</span></button>
+        <button id="act-unhook" class="act" aria-label="Unhook the coaches"><span class="ico">🔗</span><span class="lbl">Unhook</span></button>
+        <button id="act-hook" class="act" aria-label="Hook up the coaches"><span class="ico">🔗</span><span class="lbl">Hook up</span></button>
+        <button id="act-water" class="act water" aria-label="Fill up with water"><span class="ico">💧</span><span class="lbl">Water</span></button>
+        <button id="act-turn" class="act turn" aria-label="Use the turntable"><span class="ico">🔄</span><span class="lbl">Turntable</span></button>
+      </div>
+      <div id="water-panel" class="yard-panel">
+        <div id="gauge" aria-label="Water in the tender"><div class="fill"></div><div class="marks"></div><span>💧</span></div>
+        <button id="wp-swing" class="big" aria-label="Swing the spout"><span class="ico">↔️</span><span class="lbl">Spout</span></button>
+        <button id="wp-pump" class="big pump" aria-label="Pump the water (hold)"><span class="ico">💪</span><span class="lbl">Pump</span></button>
+        <button id="wp-done" class="big done" aria-label="Done">✅</button>
+      </div>
+      <div id="tt-panel" class="yard-panel">
+        <button id="tt-left" class="big" aria-label="Turn left (hold)">↺</button>
+        <div id="tt-status"></div>
+        <button id="tt-right" class="big" aria-label="Turn right (hold)">↻</button>
+        <button id="tt-done" class="big done" aria-label="Done">✅</button>
+      </div>
       <div id="topright">
         <button id="btn-look" aria-label="Look ahead">👀</button>
         <button id="btn-view" aria-label="Change view">🎥</button>
@@ -50,6 +69,10 @@
         <div id="trains">
           <button class="train-pick" data-type="electric"><span>🚆</span>Modern</button>
           <button class="train-pick" data-type="steam"><span>🚂</span>Steam</button>
+        </div>
+        <div id="start-at">
+          <button class="start-pick" data-at="station"><span>🚉</span>At the station</button>
+          <button class="start-pick" data-at="shed"><span>🛤️</span>In the engine shed</button>
         </div>
         <div id="swatches"></div>
         <button id="go">▶&nbsp; Let's go!</button>
