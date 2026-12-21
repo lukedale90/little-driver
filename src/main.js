@@ -3,6 +3,8 @@ import './style.css';
 import { CONFIG } from './config.js';
 import { Track } from './track.js';
 import { World } from './world.js';
+import { MissionWorld } from './mission.js';
+import { MissionPlay } from './missionplay.js';
 import { Train } from './train.js';
 import { Cab, NOTCHES, nearestNotch } from './cab.js';
 import { SteamTrain, STEAM_EYE } from './steam.js';
@@ -44,8 +46,18 @@ const scene = new THREE.Scene();
 const outsideCam = new THREE.PerspectiveCamera(50, 1, 0.5, 2400);
 scene.add(outsideCam);
 
-const track = new Track();
-const world = new World(scene, track);
+// Two separate worlds: the little loop (with its engine shed yard), and the London mission,
+// which is only built when it's first needed.
+const loopRoot = new THREE.Group();
+scene.add(loopRoot);
+const loopTrack = new Track();
+const loopWorld = new World(loopRoot, loopTrack);
+let world = loopWorld;
+let track = loopTrack;
+let missionWorld = null;
+let missionRoot = null;
+let mission = null;
+const inLoop = () => world === loopWorld;
 const env = new Env(scene, renderer);
 const audio = new Sound();
 
@@ -65,13 +77,16 @@ steam.cab.rig.rotation.y = Math.PI;
 steam.cab.onSparks = (p) => steam.train.sparks(p);
 
 // The yard's track network is shared by both trains.
-const yard = world.yard;
-const firstStation = world.stations[0];
+const yard = loopWorld.yard;
+const firstStation = loopWorld.stations[0];
 const startS = Number(params.get('s')) || firstStation.stopS;
-// Start at the first station, or in the engine shed with the coaches waiting in the coach park.
-let startAt = (params.get('start') || save.start) === 'shed' ? 'shed' : 'station';
+// Start at the first station, in the engine shed with the coaches waiting in the coach park,
+// or at Grantham for the London mission.
+let startAt = params.get('start') || save.start;
+if (!['station', 'shed', 'mission'].includes(startAt)) startAt = 'station';
 function placeTrain(t) {
-  if (startAt === 'shed') yard.shedStart(t);
+  if (startAt === 'mission' && missionWorld) t.reset(Number(params.get('s')) || missionWorld.stations[0].stopS);
+  else if (startAt === 'shed') yard.shedStart(t);
   else t.reset(startS);
 }
 for (const t of [electric, steam]) {
@@ -169,6 +184,7 @@ function setTrainType(type) {
   document.body.classList.toggle('steam', isSteam());
   $('oc-horn').textContent = isSteam() ? '💨' : '📯';
   $('train-emoji').textContent = isSteam() ? '🚂' : '🚆';
+  $('mb-loco').textContent = isSteam() ? '🚂' : '🚆';
   for (const b of document.querySelectorAll('.train-pick')) b.classList.toggle('selected', b.dataset.type === trainType);
   save.train = trainType;
   writeSave();
@@ -185,6 +201,17 @@ function stationHere() {
 // The next station the way the engine is facing (it can be turned round in the yard).
 function nextStation() {
   const dir = train.mainDir;
+  if (!track.closed) {
+    // Along the mission's line: the next stop ahead, or the last one once they've all gone by.
+    const list = dir > 0 ? world.stations : [...world.stations].reverse();
+    let i = list.findIndex((st) => (st.stopFor(dir) - train.front) * dir > -40);
+    if (i < 0) i = list.length - 1;
+    const st = list[i];
+    const d = (st.stopFor(dir) - train.front) * dir;
+    const from = i > 0 ? list[i - 1].stopFor(dir) : dir > 0 ? 0 : track.length;
+    const seg = Math.abs(st.stopFor(dir) - from) || 1;
+    return { st, d, progress: clamp(1 - d / seg, 0, 1) };
+  }
   let best = null;
   for (const st of world.stations) {
     let d = track.wrap((st.stopFor(dir) - train.front) * dir);
@@ -390,9 +417,8 @@ const hornName = () => (isSteam() ? 'whistle' : 'horn');
 function whistleAhead() {
   if (train.mainDir < 0 || !train.onMain) return -1; // the boards face trains going the usual way
   for (let i = 0; i < world.whistleBoards.length; i++) {
-    const d = track.wrap(train.front - world.whistleBoards[i]);
-    if (d < 260) return i; // passed the board recently
-    if (d > track.length - 120) return i; // board coming up
+    const d = track.delta(world.whistleBoards[i], train.front);
+    if (d > -120 && d < 260) return i; // board coming up, or passed it recently
   }
   return -1;
 }
@@ -406,13 +432,17 @@ function guidance(next, here) {
   const moving = train.speed > 0.3;
   const steamy = isSteam();
   const d = cab.drive();
+  const mg = inLoop() ? null : mission.guidance(moving);
+  if (mg && mg.hint === 'emergency') return mg;
   if (game.doorsBusy) return { msg: 'Doors closing… 🚪', hint: null };
   if (game.doorsOpen) {
+    // The end of the line: everyone gets off.
+    if (here && here.opts.terminus) return { msg: here.state === 'boarding' ? 'Everyone off! Thank you for travelling 👋' : 'You made it to London! 🏁', hint: null };
     if (here && here.state === 'boarding') return { msg: 'Passengers getting on 🧑', hint: null };
     return { msg: 'All aboard! Close the doors 🚪', hint: 'doors' };
   }
   if (game.messageTimer > 0) return { msg: game.message, hint: null };
-  const yg = yardGuidance(moving);
+  const yg = inLoop() ? yardGuidance(moving) : mg;
   if (yg) return yg;
   if (here && !moving && here.state === 'idle' && here.people.some((p) => p.state === 'wait')) return { msg: 'Open the doors 🚪', hint: 'doors' };
   if (here && moving && here.state === 'idle' && game.forward) {
@@ -429,8 +459,8 @@ function guidance(next, here) {
   if (!steamy && env.rain > 0.5 && !game.wipers) return { msg: "It's raining! Wipers on 🌧️", hint: 'wipers' };
   const w = whistleAhead();
   if (w >= 0 && game.forward && moving && !game.honked.has(w)) {
-    const dw = track.wrap(world.whistleBoards[w] - train.front);
-    if (dw < 120 || dw > track.length - 200) return steamy ? { msg: 'Blow the whistle! 🚂', hint: 'whistle' } : { msg: 'Toot the horn! 📯', hint: 'horn' };
+    const dw = track.delta(train.front, world.whistleBoards[w]);
+    if (dw > -200 && dw < 120) return steamy ? { msg: 'Blow the whistle! 🚂', hint: 'whistle' } : { msg: 'Toot the horn! 📯', hint: 'horn' };
   }
   if (w < 0) game.honked.clear();
   if (game.forward && next.d > 0 && next.d < 380 && train.speed > 12) {
@@ -887,6 +917,7 @@ function updateLookButton() {
 // Cab, circling outside, and (steam only) a close-up of the wheels and rods.
 const VIEWS = { electric: ['cab', 'outside'], steam: ['cab', 'outside', 'wheels'] };
 const SPECIAL = ['water', 'turntable']; // close-ups in the yard
+// 'cut' is the mission's little cut scenes: the camera is somewhere else and the buttons are hidden.
 const VIEW_ICON = { cab: '🚂', outside: '🎥', wheels: '⚙️' };
 const orbit = { yaw: 0.9, pitch: 0.32, dist: 34, drag: null };
 
@@ -896,7 +927,7 @@ function nextView() {
 }
 
 function setView(v) {
-  if (!VIEWS[trainType].includes(v) && !SPECIAL.includes(v)) v = 'outside';
+  if (!VIEWS[trainType].includes(v) && !SPECIAL.includes(v) && v !== 'cut') v = 'outside';
   game.view = v;
   const inCab = v === 'cab';
   const special = SPECIAL.includes(v);
@@ -908,6 +939,7 @@ function setView(v) {
   document.body.classList.toggle('special', special);
   document.body.classList.toggle('v-water', v === 'water');
   document.body.classList.toggle('v-turntable', v === 'turntable');
+  document.body.classList.toggle('v-cut', v === 'cut');
   if (special) {
     yardLook.copy(yard.ttCentre);
     updateYardCamera(0, true);
@@ -926,7 +958,7 @@ function updateOutsideCamera(dt, instant = false) {
   const yaw = heading + orbit.yaw;
   const target = mid.position.clone().setY(2.5);
   // Look down into the shed (its roof comes off) while the engine is inside.
-  const inShed = yard.stalls.some((st) => train.engine.route.touches(st.path) && !train.engine.route.touches(yard.bridge)) ? 1 : 0;
+  const inShed = inLoop() && yard.stalls.some((st) => train.engine.route.touches(st.path) && !train.engine.route.touches(yard.bridge)) ? 1 : 0;
   shedLook = instant ? inShed : damp(shedLook, inShed, 1.5, dt);
   const pitch = lerp(orbit.pitch, Math.max(orbit.pitch, 0.85), shedLook);
   const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(orbit.dist);
@@ -938,25 +970,18 @@ function updateOutsideCamera(dt, instant = false) {
   outsideCam.lookAt(target);
 }
 
-// How close to the tunnel (1 = inside or nearly), so the wheel camera can tuck in.
-function nearTunnel(s) {
-  const { s0, s1 } = world.layout.tunnel;
-  if (track.wrap(s - s0) < s1 - s0) return 1;
-  const d = Math.min(track.wrap(s0 - s), track.wrap(s - s1));
-  return 1 - smoothstep(20, 50, d);
-}
-
 // Beside the driving wheels, on the side away from any platform.
 function updateWheelCamera() {
   const loco = train.cars[0].group;
   const centre = train.front - 8 * train.mainDir;
   let side = -1; // right-hand side
   for (const st of world.stations) {
-    let d = track.wrap(centre - st.s0);
-    if (d > track.length / 2) d -= track.length;
+    const d = track.delta(st.s0, centre);
     if (d > -80 && d < st.length + 80) side = st.side * train.mainDir === 1 ? 1 : -1;
   }
-  const lat = lerp(4.4, 2.6, nearTunnel(centre + 7));
+  // On the mission's double track, stay on the left (the other line is on the right).
+  if (!inLoop()) side = 1;
+  const lat = lerp(4.4, 2.6, world.tunnelNear(centre + 7));
   loco.updateMatrixWorld();
   outsideCam.position.copy(loco.localToWorld(new THREE.Vector3(side * lat, 1.9, 7.2)));
   outsideCam.lookAt(loco.localToWorld(new THREE.Vector3(0, 1.45, 0.3)));
@@ -1062,7 +1087,7 @@ el.addEventListener(
 // Keyboard, handy for grown-ups testing on a laptop.
 const keyMap = () => ({ KeyB: 'bell', KeyA: 'announce', KeyD: 'doors', Space: hornName() });
 addEventListener('keydown', (e) => {
-  if (!game.started) return;
+  if (!game.started || game.view === 'cut') return;
   if (e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
   const map = keyMap();
@@ -1081,6 +1106,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyF' && isSteam()) handleAction('firebox');
   else if (e.code === 'KeyC' && isSteam()) handleAction('shovel');
   else if (e.code === 'KeyQ') cab.look.recentre();
+  else if (e.code === 'KeyE') pressEmergency();
   else if (e.code === 'KeyV') $('btn-view').dispatchEvent(new Event('pointerdown'));
   else if (e.code === 'KeyN') $('btn-time').dispatchEvent(new Event('pointerdown'));
   else if (e.code === 'KeyK') $('btn-weather').dispatchEvent(new Event('pointerdown'));
@@ -1239,6 +1265,17 @@ for (const ev of ['pointerup', 'pointercancel']) {
   });
 }
 tap('oc-doors', () => handleAction('doors', true));
+tap('btn-emergency', () => pressEmergency());
+tap('md-again', () => {
+  audio.click();
+  resetJourney();
+  setView(game.view === 'cut' ? 'cab' : game.view);
+  speak('Off we go to London!');
+});
+tap('md-menu', () => {
+  audio.click();
+  openMenu();
+});
 tap('oc-announce', () => handleAction('announce', true));
 $('oc-bell').addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -1295,18 +1332,35 @@ for (const b of document.querySelectorAll('.train-pick')) {
     if (game.played) resetJourney();
   });
 }
-// Where to start: at the station, or in the engine shed.
+// Where to start: at the station, in the engine shed, or on the London mission.
+let building = false;
 for (const b of document.querySelectorAll('.start-pick')) {
   b.classList.toggle('selected', b.dataset.at === startAt);
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (game.started || b.dataset.at === startAt) return;
-    startAt = b.dataset.at;
-    save.start = startAt;
-    writeSave();
-    for (const x of document.querySelectorAll('.start-pick')) x.classList.toggle('selected', x.dataset.at === startAt);
-    resetJourney();
-    updateOutsideCamera(0, true);
+    if (game.started || b.dataset.at === startAt || building) return;
+    const go = () => {
+      startAt = b.dataset.at;
+      save.start = startAt;
+      writeSave();
+      for (const x of document.querySelectorAll('.start-pick')) x.classList.toggle('selected', x.dataset.at === startAt);
+      useWorld(startAt === 'mission' ? 'mission' : 'loop');
+      resetJourney();
+      updateOutsideCamera(0, true);
+    };
+    if (b.dataset.at === 'mission' && !missionWorld) {
+      // Building the line to London takes a moment: show that something's happening.
+      building = true;
+      $('go').disabled = true;
+      $('go').textContent = '🚧 Building the line…';
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          go();
+          building = false;
+          $('go').disabled = false;
+        }, 0),
+      );
+    } else go();
   });
 }
 $('title').textContent = CONFIG.title;
@@ -1324,7 +1378,8 @@ function start() {
   setView(first ? params.get('view') || 'cab' : resumeView);
   // Unlock speech on iOS by speaking during the tap.
   const who = CONFIG.driverName ? `, Driver ${CONFIG.driverName}` : '';
-  speak(first ? `Welcome aboard${who}!` : 'Off we go!');
+  const hello = inLoop() ? `Welcome aboard${who}!` : `Welcome aboard${who}! This train is going to London King's Cross.`;
+  speak(first ? hello : 'Off we go!');
   if (isTouch && document.documentElement.requestFullscreen) {
     document.documentElement
       .requestFullscreen()
@@ -1359,6 +1414,9 @@ function openMenu() {
   document.body.classList.remove('playing', 'lookaway');
   $('go').textContent = '▶\u00a0 Keep going!';
   $('start').classList.remove('hidden');
+  // After finishing the mission, the menu starts it afresh.
+  if (mission && !inLoop() && mission.done) resetJourney();
+  document.body.classList.remove('mission-done');
 }
 $('btn-menu').addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -1375,6 +1433,7 @@ function resetJourney() {
   game.doorStation = null;
   for (const t of [electric, steam]) {
     t.train.setDoors(false);
+    t.train.scriptV = null;
     t.cab.resetControls();
   }
   for (const st of world.stations) st.reset();
@@ -1400,8 +1459,107 @@ function resetJourney() {
     hooked: false,
   });
   game.honked.clear();
+  if (!inLoop()) {
+    mission.reset();
+    missionWorld.northbound.reset();
+    if (game.view === 'cut') setView('cab');
+  }
+  document.body.classList.remove('mission-done');
   resumeView = 'cab';
   $('go').textContent = "▶\u00a0 Let's go!";
+}
+
+// ---------- The London mission ----------
+function buildMission() {
+  if (missionWorld) return;
+  missionRoot = new THREE.Group();
+  missionRoot.visible = false;
+  scene.add(missionRoot);
+  missionWorld = new MissionWorld(missionRoot);
+  mission = new MissionPlay(missionWorld, {
+    game,
+    audio,
+    train: () => train,
+    cab: () => cab,
+    view: () => game.view,
+    setView: (v) => setView(v),
+    say,
+    speak,
+    award,
+    caption: setCaption,
+    showEmergency: (on) => document.body.classList.toggle('emergency', on),
+    complete: missionComplete,
+  });
+  mission.forced = params.get('scenario');
+  mission.reset();
+  // Where Peterborough is on the progress bar.
+  const [a, pb, kx] = missionWorld.stations.map((st) => st.stopS);
+  $('mb-pip').style.left = `${((pb - a) / (kx - a)) * 100}%`;
+}
+
+// Switch between the little loop and the London mission.
+function useWorld(which) {
+  if (which === 'mission') buildMission();
+  world = which === 'mission' ? missionWorld : loopWorld;
+  track = world.track;
+  loopRoot.visible = inLoop();
+  if (missionRoot) missionRoot.visible = !inLoop();
+  for (const t of [electric, steam]) t.train.setNetwork(inLoop() ? yard.net : world.net, track);
+  document.body.classList.toggle('mission', !inLoop());
+  if (inLoop()) {
+    document.body.classList.remove('emergency', 'mission-done');
+    audio.setPassing(0);
+    audio.setTractor(0);
+  }
+}
+
+function pressEmergency() {
+  if (!mission || inLoop() || mission.state !== 'prompt') return;
+  mission.press();
+}
+
+function setCaption(text) {
+  const c = $('cut-caption');
+  c.textContent = text || '';
+  c.classList.toggle('show', !!text);
+}
+
+const fmtTime = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
+
+// Arrived at King's Cross!
+function missionComplete(secs) {
+  if (!game.doorsOpen) toggleDoors();
+  game.stars += 3;
+  save.stars = game.stars;
+  const best = save.missionBest;
+  const isBest = !best || secs < best;
+  if (isBest) save.missionBest = secs;
+  writeSave();
+  updateStars();
+  audio.fanfare();
+  const el = $('celebrate');
+  el.querySelector('.txt').textContent = 'London! 🏁';
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  setTimeout(() => (el.querySelector('.txt').textContent = 'Well done!'), 2600);
+  speak("Welcome to London King's Cross! Mission complete. Well done, driver!", 3200);
+  $('md-time').textContent = fmtTime(secs);
+  $('md-best').textContent = isBest ? '🏆 Best time!' : `Best: ${fmtTime(best)}`;
+  setTimeout(() => {
+    if (mission.done && !inLoop() && game.started) document.body.classList.add('mission-done');
+  }, 2600);
+}
+
+let barTimer = 0;
+function drawMissionBar(dt) {
+  barTimer -= dt;
+  if (barTimer > 0) return;
+  barTimer = 0.25;
+  const p = mission.progress() * 100;
+  $('mb-loco').style.left = `${p}%`;
+  $('mb-fill').style.width = `${p}%`;
+  $('mb-time').textContent = fmtTime(mission.time);
 }
 
 // ---------- Main loop ----------
@@ -1440,7 +1598,9 @@ function step(dt) {
   prevV = train.v;
   if (steamy) train.gearTarget = game.forward ? 1 : -1;
   creep(dt);
-  train.update(dt, power, brake, game.forward ? 1 : -1, !game.doorsOpen && !game.doorsBusy);
+  if (!inLoop()) mission.update(dt);
+  // The mission's first cut scene stops the clock for the train while it shows what's ahead.
+  if (inLoop() || !mission.freeze) train.update(dt, power, brake, game.forward ? 1 : -1, !game.doorsOpen && !game.doorsBusy);
   const accel = (train.v - prevV) / Math.max(dt, 1e-4);
   if (game.doorsOpen && !game.doorsBusy && train.speed > 0.5) closeDoors();
   if (train.bump > 0) {
@@ -1449,11 +1609,16 @@ function step(dt) {
     if (train.bump > 2.5) say('Bump! Gently does it 😮', 2);
     train.bump = 0;
   }
-  yard.update(dt, lerp(1, 0.3, env.night));
-  updateWater(dt);
-  updateTurntable(dt);
-  springPoints();
-  updateActs();
+  if (inLoop()) {
+    yard.update(dt, lerp(1, 0.3, env.night));
+    updateWater(dt);
+    updateTurntable(dt);
+    springPoints();
+    updateActs();
+  } else {
+    Object.assign(acts, { points: null, unhook: false, hook: false, water: null, turn: false });
+    drawMissionBar(dt);
+  }
 
   const ahead = train.front - 2 * train.mainDir;
   const tunnel = game.view === 'cab' ? world.tunnelFactor(ahead) : 0;
@@ -1524,13 +1689,14 @@ function frame(now) {
     world.update(dt, clock.time, train, game);
   }
   updateTrainFx(dt);
-  if (!game.started) yard.update(dt, lerp(1, 0.3, env.night));
+  if (!game.started && inLoop()) yard.update(dt, lerp(1, 0.3, env.night));
   updateLookButton();
 
   const inCab = game.started && game.view === 'cab';
   const cam = inCab ? cab.camera : outsideCam;
-  yard.showRoofs(inCab ? null : yard.stalls.find((st) => train.engine.route.touches(st.path)));
-  if (game.view === 'wheels' && game.started) updateWheelCamera();
+  if (inLoop()) yard.showRoofs(inCab ? null : yard.stalls.find((st) => train.engine.route.touches(st.path)));
+  if (game.view === 'cut' && game.started && mission) mission.cutCamera(outsideCam);
+  else if (game.view === 'wheels' && game.started) updateWheelCamera();
   else if (SPECIAL.includes(game.view) && game.started) updateYardCamera(dt);
   else if (!inCab) updateOutsideCamera(dt);
   cam.updateMatrixWorld();
@@ -1559,6 +1725,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+if (startAt === 'mission') useWorld('mission');
 setTrainType(trainType);
 setView('outside');
 updateOutsideCamera(0, true);
@@ -1595,11 +1762,20 @@ window.game = {
   },
   electric,
   steam,
-  world,
+  get world() {
+    return world;
+  },
+  get track() {
+    return track;
+  },
+  get mission() {
+    return mission;
+  },
+  loopWorld,
+  useWorld,
   yard,
   acts,
   env,
-  track,
   audio,
   handleAction,
   outsideCam,

@@ -1,6 +1,6 @@
 // Keeps a copy of the game so it works offline (in the car, on a plane...).
 // Serves the cached copy straight away and refreshes it in the background.
-const CACHE = 'little-driver-v5';
+const CACHE = 'little-driver-v6';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

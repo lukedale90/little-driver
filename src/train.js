@@ -35,11 +35,13 @@ export class TrainBase {
     this.engineCars = 1; // how many cars stay with the engine when the coaches are unhooked
     this.gap = 1.0;
     this.bump = 0; // speed of the last knock against buffers or coaches (read and cleared by the game)
+    this.scriptV = null; // when set, the train moves at exactly this speed (cut scenes)
   }
 
-  // Call once the cars are built.
-  setNetwork(net) {
+  // Which track network the train runs on (the little loop's, or the London mission's).
+  setNetwork(net, track = this.track) {
     this.net = net;
+    this.track = track;
   }
 
   // Put the whole train back together on the main line, its front at s,
@@ -148,6 +150,13 @@ export class TrainBase {
 
   // Simple, forgiving physics: power pushes, brakes slow, a little drag. No derailing!
   physics(dt, power, brake, dir, tractionAllowed) {
+    if (this.scriptV !== null) {
+      this.v = this.scriptV;
+      const ds = this.moveEngine(this.v * dt);
+      this.odometer += Math.abs(ds);
+      this.travel += ds;
+      return;
+    }
     const yard = !this.onMain;
     const vmax = (yard ? YARD_KMH : this.topSpeedKmh) / 3.6;
     const vmaxRev = Math.min(8, vmax);

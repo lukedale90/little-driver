@@ -11,10 +11,29 @@ The start screen also asks where to begin:
 
 - **At the station**: the train is ready at the platform with its coaches on.
 - **In the engine shed**: the engine is on its own inside the shed, and the coaches are waiting in the coach park. Hints at the top show the way to fetch them: out on to the turntable, round to the shed road, back down to the coaches and **Hook up**, then set the points for the main line.
+- **Mission: London**: a separate world. Drive from Grantham to London King's Cross (see below).
 
 Open the doors at stations so passengers can get on, and sound the horn or whistle whenever you like. Each station stop earns a star.
 
 Between Puddle Lane and the river bridge there's an engine shed yard. Set the points to go in, leave the coaches behind, fill the steam engine's tender at the water tower, and turn the engine round on the turntable.
+
+## The London mission
+
+A trip along a double-track main line from Grantham to London King's Cross, based loosely on the real route. Flat out it takes about six and a half minutes; with stops and dawdling, seven or eight. Only our line (the southbound one) can be driven. Trains go by on the other line: long white expresses, little local trains and container trains.
+
+On the way there are two overbridges, three tunnels, two river bridges, a tall viaduct over a valley, wind turbines, a cathedral and three level crossings. Stop at Peterborough halfway to pick people up.
+
+Just after Peterborough something is on the line. It's one of three, picked at random:
+
+1. A tractor is stuck on a level crossing.
+2. Sheep have got out on to the line.
+3. A tree has blown down across the line.
+
+A short cut scene shows what's ahead. Back in the cab, a big red **STOP** button appears: it only appears here. Press it and a second cut scene shows the train stopping just in time. Then the farmer gets the tractor going, or the sheepdog rounds the sheep up, or the workers drag the tree clear, and the line is clear to carry on. If the button isn't pressed, the train just carries on and the trouble never happens.
+
+After one last tunnel the line comes out into London: tall buildings, red buses, black cabs, and King's Cross station with its clock tower and glass roof. Stop at the platform and the mission is complete. The time is kept, along with the best time so far. **Drive it again** starts over at Grantham, and 🏠 goes back to the start screen to pick the loop instead. The line only goes one way: it can't be driven back from London.
+
+To see a particular emergency, add `?scenario=tractor`, `?scenario=sheep` or `?scenario=tree` to the address.
 
 ## Running it
 
@@ -110,6 +129,7 @@ On a laptop you can also use the keyboard:
 |---|---|
 | ↑ / ↓ | Lever (steam: brake off, then more steam; and the reverse) |
 | ← / → | Look around. Q looks straight ahead again. |
+| E | The emergency STOP button (on the London mission) |
 | Space | Horn or whistle |
 | D / B / A | Doors, bell, announcement |
 | H / J / L | Headlights, wipers, cab light |
@@ -158,3 +178,9 @@ To host it somewhere else, run `npm run build` and upload the `dist` folder to a
 | `src/track.js` | The track curves and helpers for placing things along them |
 | `src/network.js` | Points, the turntable, and moving along the network |
 | `src/yard.js` | The engine shed yard: its tracks, sheds, water tower, turntable and points signs |
+| `src/mission.js` | The London mission's world: the route, ground, bridges, tunnels, viaduct, stations, towns and trees |
+| `src/missionplay.js` | Runs the mission: the emergency, the cut scenes, the time and the finish |
+| `src/scenario.js` | The three emergencies: the tractor, the sheep and the tree |
+| `src/london.js` | London: King's Cross, the streets, buildings and landmarks |
+| `src/aitrains.js` | The trains on the other line |
+| `src/vehicles.js` | Cars, red buses, black cabs and tractors, and the traffic that drives them |

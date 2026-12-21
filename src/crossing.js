@@ -6,11 +6,17 @@ const SOUND_SPEED = 343; // m/s, for the change in pitch as the train goes past
 const CAR_COLOURS = [0xe74c3c, 0x3498db, 0xf1c40f, 0x2ecc71, 0xffffff, 0xff8c1a];
 
 // A level crossing: barriers come down, lights flash and the bell rings when a train is near.
+// opts (for the London mission): road = {a, b, inSign}; lat = where across the railway the
+// middle of the crossing is; half = how much wider than one track it is (each side).
 export class Crossing {
-  constructor(world, s) {
+  constructor(world, s, opts = {}) {
     this.world = world;
     this.track = world.track;
     this.s = s;
+    const road = opts.road || world.road;
+    this.half = opts.half || 0;
+    this.otherNear = false; // another train (not the one being driven) is close
+    this.stuck = false; // something is stuck on the crossing: barriers stay up, cars wait
     this.active = false;
     this.angle = Math.PI / 2; // barrier arm angle; 0 = down across the road
     this.flash = 0;
@@ -21,12 +27,12 @@ export class Crossing {
 
     const t = this.track;
     const f = t.at(s);
-    this.origin = f.p.clone();
-    this.bellPos = f.p.clone().setY(3.4);
-    this.roadDir = f.r.clone().multiplyScalar(world.road.inSign); // +u heads into the loop
+    this.origin = t.point(s, opts.lat || 0, 0);
+    this.bellPos = this.origin.clone().setY(3.4);
+    this.roadDir = f.r.clone().multiplyScalar(road.inSign); // +u heads into the loop
     this.alongTrack = f.t.clone();
-    this.uMin = -world.road.a.distanceTo(f.p);
-    this.uMax = world.road.b.distanceTo(f.p) - 4;
+    this.uMin = -road.a.distanceTo(this.origin);
+    this.uMax = road.b.distanceTo(this.origin) - 4;
 
     this.buildRoad();
     this.buildBarriers();
@@ -39,14 +45,15 @@ export class Crossing {
   }
 
   roadHeight(u) {
-    const a = Math.abs(u);
+    const a = Math.abs(u) - this.half;
     if (a < 2.8) return 0.53;
     if (a < 6) return 0.53 * (1 - (a - 2.8) / 3.2) + 0.03 * ((a - 2.8) / 3.2);
     return 0.03;
   }
 
   buildRoad() {
-    const us = [this.uMin, -6, -2.8, 2.8, 6, this.uMax + 4];
+    const h = this.half;
+    const us = [this.uMin, -6 - h, -2.8 - h, 2.8 + h, 6 + h, this.uMax + 4];
     const pos = [];
     const idx = [];
     us.forEach((u, i) => {
@@ -70,7 +77,7 @@ export class Crossing {
     // Dashed centre line.
     const dashes = [];
     for (let u = this.uMin + 2; u < this.uMax; u += 6) {
-      if (Math.abs(u) < 8) continue;
+      if (Math.abs(u) < 8 + this.half) continue;
       dashes.push(u);
     }
     const dashMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 0.02, 2.6), new THREE.MeshBasicMaterial({ color: 0xf5f5f5 }), dashes.length);
@@ -108,7 +115,7 @@ export class Crossing {
     this.arms = [];
     // One barrier on each side of the railway, each closing its half of the road.
     for (const side of [-1, 1]) {
-      const u = side * 5.4;
+      const u = side * (5.4 + this.half);
       const w = side * 3.9 * this.wSign;
       const post = new THREE.Mesh(box(0.4, 1.3, 0.4, u, 0.65, w), postMat);
       this.group.add(post);
@@ -122,7 +129,7 @@ export class Crossing {
 
       // Flashing lights on a post facing the road traffic.
       const lp = new THREE.Group();
-      lp.position.set(side * 6.6, 0, -side * 4.3 * this.wSign);
+      lp.position.set(side * (6.6 + this.half), 0, -side * 4.3 * this.wSign);
       lp.add(new THREE.Mesh(cyl(0.09, 0.09, 3.7, 8, 0, 1.85, 0), postMat));
       lp.add(new THREE.Mesh(box(1.4, 0.5, 0.12, 0, 2.6, 0), darkMat));
       for (let k = 0; k < 2; k++) {
@@ -170,16 +177,12 @@ export class Crossing {
 
   update(dt, time, train, game) {
     const t = this.track;
-    const rel = (x) => {
-      let d = t.wrap(this.s - x);
-      if (d > t.length / 2) d -= t.length;
-      return d;
-    };
+    const rel = (x) => t.delta(x, this.s);
     // Active while any part of the train is close to the crossing.
     const dir = train.mainDir;
     const ahead = rel(train.front) * dir; // + = crossing is ahead of the front
     const behind = rel(train.rear) * dir;
-    const near = (ahead > -5 && ahead < 230) || (behind < 5 && behind > -120) || (ahead < 0 && behind > 0);
+    const near = (ahead > -5 && ahead < 230) || (behind < 5 && behind > -120) || (ahead < 0 && behind > 0) || this.otherNear;
     if (near) this.holdTimer = 2.5;
     else this.holdTimer -= dt;
     const wasActive = this.active;
@@ -193,7 +196,7 @@ export class Crossing {
     this.lastHeard = d;
     this.heardFrom = d;
 
-    const target = this.active ? 0 : Math.PI / 2;
+    const target = this.active && !this.stuck ? 0 : Math.PI / 2;
     const rate = 1.1 * dt;
     if (this.active && this.angle > target) this.angle = Math.max(target, this.angle - rate);
     if (!this.active && this.angle < target) this.angle = Math.min(target, this.angle + rate);
@@ -222,9 +225,9 @@ export class Crossing {
     if (this.active && !wasActive) this.bellTimer = 0;
 
     // Cars wait at the barriers.
-    const closed = this.active || this.angle < Math.PI / 2 - 0.05;
-    for (const car of this.cars) {
-      const stopLine = -car.dir * 9.5;
+    const closed = this.active || this.stuck || this.angle < Math.PI / 2 - 0.05;
+    for (const car of [...this.cars]) {
+      const stopLine = -car.dir * (9.5 + this.half);
       let v = car.speed;
       const before = car.dir > 0 ? car.u < stopLine : car.u > stopLine;
       if (closed && before) {
@@ -237,7 +240,15 @@ export class Crossing {
         const gap = (o.u - car.u) * car.dir;
         if (gap > 0 && gap < 7) v = Math.min(v, Math.max(0, gap - 5.5) * 2);
       }
+      // Something on the crossing itself (the stuck tractor) drives at its own speed.
+      if (car.own) v = car.speed;
       car.u += v * car.dir * dt;
+      if (car.once && (car.u > this.uMax || car.u < this.uMin)) {
+        // Off to the farm: gone for good.
+        car.mesh.visible = false;
+        this.cars = this.cars.filter((c) => c !== car);
+        continue;
+      }
       if (car.u > this.uMax) car.u = this.uMin;
       if (car.u < this.uMin) car.u = this.uMax;
       const w = (car.dir > 0 ? -1.8 : 1.8) * this.wSign;

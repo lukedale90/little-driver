@@ -21,6 +21,11 @@
         <button id="btn-menu" aria-label="Menu: change train or colour">🏠</button>
         <div id="stars"><span class="star">⭐</span><span id="stars-count">0</span></div>
       </div>
+      <!-- London mission: how far along the way, and the time so far. -->
+      <div id="mission-bar">
+        <div class="ends"><span>Grantham</span><span id="mb-time">0:00</span><span>London</span></div>
+        <div class="line"><div id="mb-fill"></div><span id="mb-pip" class="pip" title="Peterborough"></span><span id="mb-loco" class="loco">🚆</span></div>
+      </div>
       <div id="points-box">
         <button id="act-points" class="act points" aria-label="Change the points"><span class="ico">⬆️</span><span class="lbl">Main line</span></button>
       </div>
@@ -50,6 +55,7 @@
         <button id="btn-weather" aria-label="Weather">🌧️</button>
         <button id="btn-full" aria-label="Full screen">⛶</button>
       </div>
+      <button id="btn-emergency" aria-label="Emergency stop"><span>STOP</span></button>
       <div id="outside-controls">
         <div class="row drive">
           <div class="col">
@@ -70,6 +76,22 @@
       </div>
     </div>
 
+    <!-- Cut scenes in the London mission: black bars and a caption. -->
+    <div id="cut"><div class="bar top"></div><div class="bar bottom"><div id="cut-caption"></div></div></div>
+
+    <div id="mission-done">
+      <div class="card">
+        <div class="flag">🏁</div>
+        <h2>Mission complete!</h2>
+        <p>Welcome to London King's Cross</p>
+        <div class="stats"><span>⏱ <b id="md-time">0:00</b></span><span id="md-best"></span><span>+3 ⭐</span></div>
+        <div class="buttons">
+          <button id="md-again">🔁 Drive it again</button>
+          <button id="md-menu">🏠 Menu</button>
+        </div>
+      </div>
+    </div>
+
     <div id="celebrate"><div class="big-star">⭐</div><div class="txt">Well done!</div></div>
 
     <div id="start">
@@ -83,6 +105,7 @@
         <div id="start-at">
           <button class="start-pick" data-at="station"><span>🚉</span>At the station</button>
           <button class="start-pick" data-at="shed"><span>🛤️</span>In the engine shed</button>
+          <button class="start-pick mission" data-at="mission"><span>🏙️</span>Mission: London</button>
         </div>
         <div id="swatches"></div>
         <button id="go">▶&nbsp; Let's go!</button>

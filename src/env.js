@@ -200,6 +200,8 @@ export class Env {
     this.cloudMat.color.setRGB(lerp(cg, 0.18, n), lerp(cg * 1.03, 0.22, n), lerp(cg * 1.08, 0.33, n));
     this.cloudMat.emissiveIntensity = lerp(0.35, 0.02, n);
     this.clouds.rotation.y += dt * 0.004;
+    // The clouds stay overhead wherever the train goes (the London mission is a long way).
+    this.clouds.position.set(cameraPos.x, 0, cameraPos.z);
 
     // Rain falls around the camera, but not inside tunnels.
     this.rainLines.material.opacity = this.rain * 0.55 * (1 - this.dark);

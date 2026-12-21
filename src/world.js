@@ -295,6 +295,15 @@ export class World {
     this.tunnelLat = HW;
   }
 
+  // 1 inside the tunnel or nearly, fading to 0 by 50 m away (so the wheel camera can tuck in).
+  tunnelNear(s) {
+    const { s0, s1 } = this.layout.tunnel;
+    const t = this.track;
+    if (t.wrap(s - s0) < s1 - s0) return 1;
+    const d = Math.min(t.wrap(s0 - s), t.wrap(s - s1));
+    return 1 - smoothstep(20, 50, d);
+  }
+
   // 0 outside, rising to 1 a little way inside the tunnel.
   tunnelFactor(s) {
     const { s0, s1 } = this.layout.tunnel;

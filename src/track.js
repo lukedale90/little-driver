@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { UP } from './util.js';
 
-// The railway is one closed loop. Everything on it is positioned by "s":
-// the distance in metres along the track from the start.
+// The little railway is one closed loop. Everything on it is positioned by "s":
+// the distance in metres along the track from the start. (The London mission uses an
+// open track instead, built from its own points.)
 const CONTROL_POINTS = [
   [0, -320],
   [260, -300],
@@ -63,6 +64,18 @@ class SampledPath {
     if (!this.closed) return s < 0 ? 0 : s > this.length ? this.length : s;
     s %= this.length;
     return s < 0 ? s + this.length : s;
+  }
+
+  // How far it is from a to b along the track (b - a). Round a loop, the short way.
+  delta(a, b) {
+    let d = b - a;
+    if (this.closed) {
+      const L = this.length;
+      d %= L;
+      if (d > L / 2) d -= L;
+      else if (d <= -L / 2) d += L;
+    }
+    return d;
   }
 
   // Position, unit tangent (forward), right and left vectors at distance s.
@@ -161,10 +174,12 @@ class SampledPath {
 }
 
 export class Track extends SampledPath {
-  constructor() {
+  // With no points, the little loop. Otherwise an open line through the points.
+  constructor(points = null) {
     super();
-    const pts = CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.sample(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), true);
+    const closed = !points;
+    const pts = points || CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    this.sample(new THREE.CatmullRomCurve3(pts, closed, 'centripetal'), closed);
     this.name = 'main';
     const n = this.n;
 
@@ -220,6 +235,43 @@ export class Track extends SampledPath {
       }
     }
     return Math.min(Math.sqrt(best), 110);
+  }
+
+  // The nearest bit of track to a ground point: distance along it (s) and how far to the side (lat, + = right).
+  nearest(x, z) {
+    const ix = Math.floor(x / this.cell);
+    const iz = Math.floor(z / this.cell);
+    let best = 1e18;
+    let bi = -1;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const list = this.grid.get(this._key(ix + dx, iz + dz));
+        if (!list) continue;
+        for (const i of list) {
+          const d = (this.px[i] - x) ** 2 + (this.pz[i] - z) ** 2;
+          if (d < best) {
+            best = d;
+            bi = i;
+          }
+        }
+      }
+    }
+    if (bi < 0) bi = Math.round(this.nearestS(x, z) / this.step);
+    // Refine to the nearest sample (the grid only holds every third one).
+    const i0 = Math.max(0, bi - 3);
+    const i1 = Math.min(this.n, bi + 3);
+    best = 1e18;
+    for (let i = i0; i <= i1; i++) {
+      const d = (this.px[i] - x) ** 2 + (this.pz[i] - z) ** 2;
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    const s = bi * this.step;
+    // Right of the track = (-tz, tx) in the ground plane (matches at()).
+    const lat = (x - this.px[bi]) * -this.tz[bi] + (z - this.pz[bi]) * this.tx[bi];
+    return { s, lat, d: Math.sqrt(best) };
   }
 
 }

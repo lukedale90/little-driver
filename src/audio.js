@@ -110,6 +110,28 @@ export class Sound {
     this.motor.connect(this.motorFilter).connect(this.motorGain).connect(this.master);
     this.motor.start();
 
+    // London mission: trains rushing past on the other line, and a chugging tractor.
+    this.passing = this.loopNoise('lowpass', 420, 0.6);
+    this.passHiss = this.loopNoise('bandpass', 1800, 0.5);
+    this.tractorOsc = ctx.createOscillator();
+    this.tractorOsc.type = 'sawtooth';
+    this.tractorOsc.frequency.value = 38;
+    const tf = ctx.createBiquadFilter();
+    tf.type = 'lowpass';
+    tf.frequency.value = 320;
+    this.tractorGain = ctx.createGain();
+    this.tractorGain.gain.value = 0;
+    // A slow wobble in the volume makes it chug.
+    const chug = ctx.createOscillator();
+    chug.frequency.value = 7;
+    const chugDepth = ctx.createGain();
+    chugDepth.gain.value = 0;
+    this.tractorChug = chugDepth;
+    chug.connect(chugDepth).connect(this.tractorGain.gain);
+    this.tractorOsc.connect(tf).connect(this.tractorGain).connect(this.master);
+    this.tractorOsc.start();
+    chug.start();
+
     this.ready = true;
   }
 
@@ -490,6 +512,106 @@ export class Sound {
     this.tone(t, 1240, 0.12, { gain: 0.06 });
     this.noise(t, 0.06, { type: 'bandpass', freq: 2400, gain: 0.3 });
     this.tone(t + 0.12, 200, 0.12, { gain: 0.25, endFreq: 90 });
+  }
+
+  // ---------- London mission ----------
+
+  // A train going past on the other line: a roar (0..1) for how close it is.
+  setPassing(vol) {
+    if (!this.ready) return;
+    const t = this.now;
+    this.passing.g.gain.setTargetAtTime(vol * 0.55, t, 0.08);
+    this.passHiss.g.gain.setTargetAtTime(vol * 0.12, t, 0.08);
+  }
+
+  // The other train's horn: two notes, high then low.
+  otherHorn(vol) {
+    if (!this.ready || vol < 0.02) return;
+    const t = this.now;
+    for (const [at, f] of [
+      [0, 392],
+      [0.45, 311.1],
+    ]) {
+      this.tone(t + at, f, 0.42, { type: 'sawtooth', gain: 0.09 * vol, attack: 0.03 });
+      this.tone(t + at, f * 1.5, 0.42, { type: 'square', gain: 0.025 * vol, attack: 0.03 });
+    }
+  }
+
+  // Emergency stop: a big hiss of air and the brakes squealing.
+  emergencyBrake() {
+    if (!this.ready) return;
+    const t = this.now;
+    this.noise(t, 1.4, { type: 'highpass', freq: 1500, gain: 0.35, attack: 0.02 });
+    this.noise(t + 0.1, 3.5, { type: 'bandpass', freq: 3100, q: 12, gain: 0.22, attack: 0.4 });
+    this.tone(t + 0.2, 2650, 3.2, { type: 'triangle', gain: 0.05, attack: 0.5, endFreq: 2300 });
+    this.tone(t, 150, 0.4, { gain: 0.3, endFreq: 70 });
+  }
+
+  // A sheep saying "baa".
+  baa(vol = 1) {
+    if (!this.ready || vol < 0.02) return;
+    const t = this.now;
+    const f0 = 260 + Math.random() * 120;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.linearRampToValueAtTime(f0 * 0.92, t + 0.6);
+    // Bleating wobble.
+    const lfo = this.ctx.createOscillator();
+    lfo.frequency.value = 22;
+    const lg = this.ctx.createGain();
+    lg.gain.value = 18;
+    lfo.connect(lg).connect(o.frequency);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1100;
+    f.Q.value = 2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.2 * vol, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.7);
+    lfo.stop(t + 0.7);
+  }
+
+  // The sheepdog: woof!
+  woof(vol = 1) {
+    if (!this.ready || vol < 0.02) return;
+    const t = this.now;
+    this.tone(t, 420, 0.12, { type: 'sawtooth', gain: 0.14 * vol, endFreq: 260 });
+    this.noise(t, 0.1, { type: 'bandpass', freq: 900, q: 1.5, gain: 0.2 * vol });
+  }
+
+  // The tractor's engine: 0 = off, 1 = idling, 2 = revving hard.
+  setTractor(level) {
+    if (!this.ready) return;
+    const t = this.now;
+    this.tractorGain.gain.setTargetAtTime(Math.min(1, level) * 0.06 + Math.max(0, level - 1) * 0.04, t, 0.15);
+    this.tractorChug.gain.setTargetAtTime(level > 0 ? 0.03 : 0, t, 0.15);
+    this.tractorOsc.frequency.setTargetAtTime(34 + level * 14, t, 0.2);
+  }
+
+  // Mission complete!
+  fanfare() {
+    if (!this.ready) return;
+    const t = this.now;
+    const notes = [
+      [0, 523.3, 0.18],
+      [0.18, 523.3, 0.18],
+      [0.36, 523.3, 0.18],
+      [0.54, 659.3, 0.5],
+      [1.0, 587.3, 0.18],
+      [1.18, 659.3, 0.18],
+      [1.36, 784, 0.9],
+    ];
+    for (const [at, f, d] of notes) {
+      this.tone(t + at, f, d + 0.1, { type: 'triangle', gain: 0.2 });
+      this.tone(t + at, f / 2, d + 0.1, { type: 'sine', gain: 0.1 });
+    }
+    this.tone(t + 1.36, 1046.5, 1.2, { type: 'triangle', gain: 0.1 });
   }
 
   // The level crossing bell. vol 0..1; pitch > 1 when coming towards it (the Doppler effect).

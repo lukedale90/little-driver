@@ -726,3 +726,257 @@ body.portrait #rotate {
     width: 54px;
   }
 }
+
+/* ---------- London mission ---------- */
+.start-pick.mission {
+  background: #e8f1ff;
+}
+#start-at {
+  flex-wrap: wrap;
+}
+body.mission #points-box,
+body.mission #actions {
+  display: none !important;
+}
+
+/* How far along the way to London. */
+#mission-bar {
+  position: absolute;
+  top: calc(max(8px, env(safe-area-inset-top)) + 62px);
+  left: max(10px, env(safe-area-inset-left));
+  width: min(300px, 34vw);
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 14px 10px;
+  border-radius: 18px;
+  background: rgba(10, 20, 35, 0.55);
+  color: #fff;
+  font-size: 13px;
+  font-weight: bold;
+}
+body.mission #mission-bar {
+  display: flex;
+}
+#mission-bar .ends {
+  display: flex;
+  justify-content: space-between;
+}
+#mb-time {
+  color: #ffe58a;
+}
+#mission-bar .line {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.3);
+  margin-top: 8px;
+}
+#mb-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-radius: 4px;
+  background: #2ecc71;
+}
+#mission-bar .pip {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #1e3a6e;
+}
+#mission-bar .loco {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  font-size: 22px;
+  transform: translate(-50%, -62%) scaleX(-1);
+  transition: left 0.25s linear;
+}
+
+/* The big red emergency stop button: only there when it's needed. */
+#btn-emergency {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(170px, 30vh);
+  height: min(170px, 30vh);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 10px solid #f1c40f;
+  outline: 6px solid #1a1a1a;
+  background: radial-gradient(circle at 40% 35%, #ff6b5e, #d0140a 60%, #8e0b05);
+  color: #fff;
+  font-size: min(40px, 7vh);
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 0 #6a0803, 0 14px 30px rgba(0, 0, 0, 0.45);
+  display: none;
+  place-items: center;
+  pointer-events: auto;
+  animation: emergency-pulse 0.9s ease-in-out infinite;
+}
+body.emergency #btn-emergency {
+  display: grid;
+}
+#btn-emergency:active {
+  transform: translate(-50%, -46%);
+  box-shadow: 0 4px 0 #6a0803, 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+@keyframes emergency-pulse {
+  0%,
+  100% {
+    outline-color: #1a1a1a;
+    scale: 1;
+  }
+  50% {
+    outline-color: #f1c40f;
+    scale: 1.07;
+  }
+}
+
+/* Cut scenes: hide the buttons and show black bars with a caption. */
+body.v-cut #hud {
+  display: none !important;
+}
+#cut {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+body.v-cut #cut {
+  display: block;
+}
+#cut .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 13vh;
+  background: #000;
+  animation: bar-in 0.4s ease-out;
+}
+#cut .top {
+  top: 0;
+}
+#cut .bottom {
+  bottom: 0;
+  display: grid;
+  place-items: center;
+}
+@keyframes bar-in {
+  from {
+    height: 0;
+  }
+}
+#cut-caption {
+  color: #fff;
+  font-size: clamp(18px, 3.4vw, 34px);
+  font-weight: bold;
+  text-align: center;
+  padding: 0 20px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+#cut-caption.show {
+  opacity: 1;
+}
+
+/* Mission complete. */
+#mission-done {
+  position: fixed;
+  inset: 0;
+  display: none;
+  place-items: center;
+  background: rgba(10, 20, 40, 0.45);
+  z-index: 5;
+}
+body.mission-done.playing #mission-done {
+  display: grid;
+}
+#mission-done .card {
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 28px;
+  padding: 16px 34px 20px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  animation: card-in 0.5s ease-out;
+}
+@keyframes card-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+#mission-done .flag {
+  font-size: 54px;
+  line-height: 1;
+}
+#mission-done h2 {
+  margin: 4px 0 0;
+  font-size: clamp(28px, 5vw, 44px);
+  color: #1e3a6e;
+}
+#mission-done p {
+  margin: 4px 0 8px;
+  font-size: 20px;
+  color: #34495e;
+}
+#mission-done .stats {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  font-size: 22px;
+  color: #1e3a6e;
+  margin-bottom: 14px;
+}
+#mission-done .buttons {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+}
+#mission-done button {
+  font-size: 22px;
+  font-weight: bold;
+  color: #fff;
+  border: none;
+  border-radius: 30px;
+  padding: 12px 24px;
+  background: linear-gradient(#34d27b, #1f9d55);
+  box-shadow: 0 5px 0 #167a41;
+}
+#mission-done #md-menu {
+  background: linear-gradient(#5b8fd9, #2f62b0);
+  box-shadow: 0 5px 0 #234c8a;
+}
+#mission-done button:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+@media (max-height: 420px) {
+  #mission-bar {
+    top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+    font-size: 11px;
+    padding: 4px 12px 8px;
+  }
+  #mission-done .flag {
+    display: none;
+  }
+  #mission-done p {
+    font-size: 16px;
+  }
+  #mission-done .stats {
+    font-size: 18px;
+  }
+  #mission-done button {
+    font-size: 18px;
+    padding: 10px 18px;
+  }
+}

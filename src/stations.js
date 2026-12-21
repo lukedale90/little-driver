@@ -7,7 +7,7 @@ const CLOTHES = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0xe67e22, 0x1
 const ACCENTS = [0xc0392b, 0x2471a3, 0x27ae60, 0x8e44ad];
 
 let personGeos = null;
-function personGeometry(rand) {
+export function personGeometry(rand) {
   if (!personGeos) personGeos = [];
   if (personGeos.length < 24) {
     const shirt = CLOTHES[Math.floor(rand() * CLOTHES.length)];
@@ -41,6 +41,8 @@ export class Station {
     this.length = def.length;
     this.side = def.side;
     this.index = index;
+    // Optional extras for the mission's bigger stations.
+    this.opts = { building: true, canopy: true, signal: true, bothWays: true, waiting: true, terminus: false, ...def };
     this.stopS = def.s0 + def.length - 8; // where the front of the train should stop
     this.rand = world.rand;
     this.state = 'idle'; // idle → boarding → ready → done
@@ -90,29 +92,32 @@ export class Station {
 
     // Canopy.
     const accentMat = new THREE.MeshLambertMaterial({ color: this.accent });
+    this.accentMat = accentMat;
     const [c0, c1] = range(3.0, 7.8);
-    const roof = new THREE.Mesh(
-      t.sweep(a + 18, b - 22, 3, [
-        [c0, 4.3],
-        [c0, 4.55],
-        [c1, 4.55],
-        [c1, 4.3],
-      ], true),
-      accentMat,
-    );
-    roof.castShadow = true;
-    scene.add(roof);
-    const postGeo = cyl(0.12, 0.12, 3.3, 8, 0, PLATFORM_Y + 1.65, 0);
     const lampHead = new THREE.MeshBasicMaterial({ color: 0xdddddd });
     this.lampMat = lampHead;
-    for (let s = a + 22; s <= b - 22; s += 12) {
-      const post = new THREE.Mesh(postGeo, accentMat);
-      t.place(post, s, lat(5.4), 0);
-      post.castShadow = true;
-      scene.add(post);
-      const lamp = new THREE.Mesh(sphere(0.22, 0, 0, 0, 8, 6), lampHead);
-      t.place(lamp, s, lat(4.0), 4.05);
-      scene.add(lamp);
+    if (this.opts.canopy) {
+      const roof = new THREE.Mesh(
+        t.sweep(a + 18, b - 22, 3, [
+          [c0, 4.3],
+          [c0, 4.55],
+          [c1, 4.55],
+          [c1, 4.3],
+        ], true),
+        accentMat,
+      );
+      roof.castShadow = true;
+      scene.add(roof);
+      const postGeo = cyl(0.12, 0.12, 3.3, 8, 0, PLATFORM_Y + 1.65, 0);
+      for (let s = a + 22; s <= b - 22; s += 12) {
+        const post = new THREE.Mesh(postGeo, accentMat);
+        t.place(post, s, lat(5.4), 0);
+        post.castShadow = true;
+        scene.add(post);
+        const lamp = new THREE.Mesh(sphere(0.22, 0, 0, 0, 8, 6), lampHead);
+        t.place(lamp, s, lat(4.0), 4.05);
+        scene.add(lamp);
+      }
     }
 
     // Benches.
@@ -132,25 +137,27 @@ export class Station {
 
     // Station building.
     const bw = 7;
-    const building = new THREE.Mesh(
-      build([
-        [box(bw, 4.6, 18, 0, 2.3, 0), 0xf3e3c3],
-        [box(bw + 0.2, 0.5, 18.2, 0, 0.25, 0), 0x8c7f6e],
-        [new THREE.CylinderGeometry(bw / 2 + 0.7, bw / 2 + 0.7, 19, 3), this.accent, (g) => g.rotateX(Math.PI / 2).rotateZ(Math.PI).scale(1, 0.55, 1).translate(0, 4.6 + (bw / 2 + 0.7) * 0.275, 0)],
-        [box(0.2, 2.4, 1.6, bw / 2, 1.2, 0), 0x5d3a1a],
-        [box(0.2, 2.4, 1.6, -bw / 2, 1.2, 0), 0x5d3a1a],
-        ...[-6, -3, 3, 6].flatMap((z) => [
-          [box(0.2, 1.4, 1.4, bw / 2, 2.6, z), 0x5b7fa6],
-          [box(0.2, 1.4, 1.4, -bw / 2, 2.6, z), 0x5b7fa6],
+    if (this.opts.building) {
+      const building = new THREE.Mesh(
+        build([
+          [box(bw, 4.6, 18, 0, 2.3, 0), 0xf3e3c3],
+          [box(bw + 0.2, 0.5, 18.2, 0, 0.25, 0), 0x8c7f6e],
+          [new THREE.CylinderGeometry(bw / 2 + 0.7, bw / 2 + 0.7, 19, 3), this.accent, (g) => g.rotateX(Math.PI / 2).rotateZ(Math.PI).scale(1, 0.55, 1).translate(0, 4.6 + (bw / 2 + 0.7) * 0.275, 0)],
+          [box(0.2, 2.4, 1.6, bw / 2, 1.2, 0), 0x5d3a1a],
+          [box(0.2, 2.4, 1.6, -bw / 2, 1.2, 0), 0x5d3a1a],
+          ...[-6, -3, 3, 6].flatMap((z) => [
+            [box(0.2, 1.4, 1.4, bw / 2, 2.6, z), 0x5b7fa6],
+            [box(0.2, 1.4, 1.4, -bw / 2, 2.6, z), 0x5b7fa6],
+          ]),
+          [box(0.6, 2.4, 0.6, 1.5, 5.9, 5), 0x9b4a32],
         ]),
-        [box(0.6, 2.4, 0.6, 1.5, 5.9, 5), 0x9b4a32],
-      ]),
-      vcMat({ flatShading: true }),
-    );
-    t.place(building, a + 50, lat(11.5), PLATFORM_Y - 0.2);
-    building.castShadow = true;
-    building.receiveShadow = true;
-    scene.add(building);
+        vcMat({ flatShading: true }),
+      );
+      t.place(building, a + 50, lat(11.5), PLATFORM_Y - 0.2);
+      building.castShadow = true;
+      building.receiveShadow = true;
+      scene.add(building);
+    }
 
     // Name signs facing the track.
     const signTex = signTexture(this.name, { w: 768, h: 160, font: 'bold 92px sans-serif' });
@@ -169,11 +176,14 @@ export class Station {
       t.place(g, s, lat(6.6), 0);
       scene.add(g);
     }
+    this.signMat = signMat;
     // Big sign on the building too.
-    const big = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.66), signMat);
-    t.place(big, a + 50, lat(11.5 - bw / 2 - 0.15), PLATFORM_Y + 3.6);
-    big.rotateY(sd > 0 ? Math.PI / 2 : -Math.PI / 2);
-    scene.add(big);
+    if (this.opts.building) {
+      const big = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.66), signMat);
+      t.place(big, a + 50, lat(11.5 - bw / 2 - 0.15), PLATFORM_Y + 3.6);
+      big.rotateY(sd > 0 ? Math.PI / 2 : -Math.PI / 2);
+      scene.add(big);
+    }
 
     // STOP board: the front of the train should stop next to this.
     const stopTex = signTexture('STOP', { w: 256, h: 256, bg: '#ffffff', fg: '#d11', font: 'bold 92px sans-serif', border: '#d11' });
@@ -185,10 +195,12 @@ export class Station {
     t.place(stop, this.stopS + 7, lat(2.6), PLATFORM_Y);
     scene.add(stop);
     // And one for trains coming the other way (after the engine has been turned round).
-    const stop2 = stop.clone();
-    t.place(stop2, this.stopFor(-1) - 7, lat(2.6), PLATFORM_Y);
-    stop2.rotateY(Math.PI);
-    scene.add(stop2);
+    if (this.opts.bothWays) {
+      const stop2 = stop.clone();
+      t.place(stop2, this.stopFor(-1) - 7, lat(2.6), PLATFORM_Y);
+      stop2.rotateY(Math.PI);
+      scene.add(stop2);
+    }
 
     // Exit signal: red while the train is in the platform, green when it's time to go.
     const sig = new THREE.Group();
@@ -199,8 +211,8 @@ export class Station {
     const red = new THREE.Mesh(sphere(0.2, 0, 5.4, -0.27, 10, 8), this.redMat);
     const green = new THREE.Mesh(sphere(0.2, 0, 4.65, -0.27, 10, 8), this.greenMat);
     sig.add(red, green);
-    t.place(sig, b + 14, lat(-2.9), 0);
-    scene.add(sig);
+    t.place(sig, b + 14, lat(this.opts.signalLat ?? -2.9), 0);
+    if (this.opts.signal) scene.add(sig);
     this.setSignal(false);
 
     // Station light at night.
@@ -221,6 +233,7 @@ export class Station {
   }
 
   spawnWaiting() {
+    if (!this.opts.waiting) return;
     const n = 3 + Math.floor(this.rand() * 4);
     for (let i = 0; i < n; i++) {
       const s = this.s0 + 30 + this.rand() * (this.length - 40);
@@ -256,11 +269,7 @@ export class Station {
 
   // Is the whole train standing alongside the platform?
   trainAtPlatform(train) {
-    const rel = (x) => {
-      let d = this.track.wrap(x - this.s0);
-      if (d > this.track.length / 2) d -= this.track.length;
-      return d;
-    };
+    const rel = (x) => this.track.delta(this.s0, x);
     const a = rel(train.rear);
     const b = rel(train.front);
     return Math.min(a, b) >= -3 && Math.max(a, b) <= this.length + 3;
@@ -268,17 +277,15 @@ export class Station {
 
   // Distance from the front of the train to the stop board (positive = still to go).
   distanceToStop(front, dir = 1) {
-    let d = this.track.wrap((this.stopFor(dir) - front) * dir);
-    if (d > this.track.length / 2) d -= this.track.length;
-    return d;
+    return this.track.delta(front, this.stopFor(dir)) * dir;
   }
 
   startBoarding(train, game) {
     this.state = 'boarding';
     this.boarded = 0;
     this.alighted = 0;
-    // Some passengers get off first.
-    const off = Math.min(game.onboard, 1 + Math.floor(this.rand() * 3));
+    // Some passengers get off first (everyone, at the end of the line).
+    const off = this.opts.terminus ? game.onboard : Math.min(game.onboard, 1 + Math.floor(this.rand() * 3));
     const doors = train.doorPositions();
     for (let i = 0; i < off; i++) {
       const ds = doors[Math.floor(this.rand() * doors.length)];
