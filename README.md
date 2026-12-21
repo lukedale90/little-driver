@@ -58,7 +58,7 @@ In either cab, drag on the window to look around. You can't turn far enough to g
 
 ## The engine shed yard
 
-Just after Puddle Lane, a set of points leads off the main line into the yard. Points are shown as a button under the message at the top whenever there's a set ahead. It shows which way they're set (⬆️ straight on, ↗️ or ↖️ off to the side), and you tap it to change them. There's an arrow sign beside the track at each set too. You can't change points with a train standing on them. Points you run through from the other end switch over by themselves, so the train never comes off the rails. The two sets on the main line go back to **Main line** by themselves once the train has gone through, so you only visit the yard when you choose to.
+Just after Puddle Lane, a set of points leads off the main line into the yard. Points are shown as a button at the top left, under 🏠 and the stars, whenever there's a set ahead. It shows which way they're set (⬆️ straight on, ↗️ or ↖️ off to the side), and you tap it to change them. There's an arrow sign beside the track at each set too. You can't change points with a train standing on them. Points you run through from the other end switch over by themselves, so the train never comes off the rails. The two sets on the main line go back to **Main line** by themselves once the train has gone through, so you only visit the yard when you choose to.
 
 There are two engine sheds, one either side of the shed road, both reached from the turntable. When you watch an engine inside a shed from outside, the shed's roof comes off so you can see in.
 
@@ -94,7 +94,13 @@ A whole yard visit goes like this:
 - 🌙 day and night.
 - 🌧️ / ❄️ / 🌤️ cycles the weather: sunshine, rain and snow. In the snow everything turns white and the lake freezes.
 
-In the outside view, drag to fly the camera around the train, and pinch with two fingers (or use the mouse wheel) to zoom in and out. Big buttons along the bottom drive the train: ▲ and ▼ to go faster and slower, 🔔 to ring the bell, and the big yellow button for the horn or whistle.
+In the outside view, drag to fly the camera around the train, and pinch with two fingers (or use the mouse wheel) to zoom in and out. Big buttons along the bottom drive the train:
+
+- Bottom left: the power slider, with green for go at the top and red for the brake at the bottom. Drag it, or tap where you want it. ▲ and ▼ beside it move it up and down one step at a time. It moves the same lever as in the cab (the regulator and brake on the steam train), so whichever you use, the other follows.
+- The round arrow button next to the slider swaps between forwards (green arrow up) and backwards (orange arrow down), like the arrow knob in the cab.
+- Bottom right: 🚪 opens and closes the doors (it has a yellow ring while they're open), 📢 plays a station announcement, 🔔 rings the bell, and the big yellow button is the horn or whistle.
+
+When a hint at the top asks for the doors, the arrow, the lever or brake, or the horn or whistle, that button or the slider pulses.
 
 A glowing ring shows which control to try next (open the doors, sound the whistle at the 📯 signs, add coal, turn the lights on at night, and so on). Nothing can go wrong: the train never crashes, and if you miss a station you can go backwards or carry on round.
 

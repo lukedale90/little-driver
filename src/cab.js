@@ -566,6 +566,11 @@ export class Cab {
     }
   }
 
+  // The power slider in the outside view: -1 = full brake, 0 = off, 1 = full power.
+  setPower(v) {
+    this.setLever(nearestNotch(v));
+  }
+
   stepLever(dir) {
     const i = NOTCHES.indexOf(nearestNotch(this.controls.lever.value));
     this.setLever(NOTCHES[clamp(i + dir, 0, NOTCHES.length - 1)]);

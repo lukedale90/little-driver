@@ -21,9 +21,11 @@
         <button id="btn-menu" aria-label="Menu: change train or colour">🏠</button>
         <div id="stars"><span class="star">⭐</span><span id="stars-count">0</span></div>
       </div>
+      <div id="points-box">
+        <button id="act-points" class="act points" aria-label="Change the points"><span class="ico">⬆️</span><span class="lbl">Main line</span></button>
+      </div>
       <div id="banner"></div>
       <div id="actions">
-        <button id="act-points" class="act points" aria-label="Change the points"><span class="ico">⬆️</span><span class="lbl">Main line</span></button>
         <button id="act-unhook" class="act" aria-label="Unhook the coaches"><span class="ico">🔗</span><span class="lbl">Unhook</span></button>
         <button id="act-hook" class="act" aria-label="Hook up the coaches"><span class="ico">🔗</span><span class="lbl">Hook up</span></button>
         <button id="act-water" class="act water" aria-label="Fill up with water"><span class="ico">💧</span><span class="lbl">Water</span></button>
@@ -49,11 +51,19 @@
         <button id="btn-full" aria-label="Full screen">⛶</button>
       </div>
       <div id="outside-controls">
-        <div class="col">
-          <button id="oc-up" class="go" aria-label="Faster">▲</button>
-          <button id="oc-down" class="stop" aria-label="Slower">▼</button>
+        <div class="row drive">
+          <div class="col">
+            <button id="oc-up" class="go" aria-label="Faster">▲</button>
+            <button id="oc-down" class="stop" aria-label="Slower">▼</button>
+          </div>
+          <!-- Power slider: drag it or tap where you want it. Green (top) = go, red (bottom) = brake. -->
+          <div id="oc-power" class="power" role="slider" aria-label="Power"><span class="knob"></span></div>
+          <!-- Forwards / backwards: tap to swap. -->
+          <button id="oc-dir" class="dir fwd" aria-label="Forwards or backwards"><svg class="up" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L36 21 H26 V37 H14 V21 H4 Z"/></svg><svg class="down" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 37 L36 19 H26 V3 H14 V19 H4 Z"/></svg></button>
         </div>
         <div class="row">
+          <button id="oc-doors" class="doors" aria-label="Open or close the doors">🚪</button>
+          <button id="oc-announce" class="announce" aria-label="Station announcement">📢</button>
           <button id="oc-bell" class="bell" aria-label="Bell">🔔</button>
           <button id="oc-horn" class="horn" aria-label="Horn">📯</button>
         </div>

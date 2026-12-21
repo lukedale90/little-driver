@@ -182,8 +182,90 @@ body.outside #outside-controls {
   font-size: 44px;
   background: #f1c40f;
 }
+#outside-controls .doors {
+  background: #27ae60;
+}
+#outside-controls .doors.open {
+  background: #2ecc71;
+  box-shadow: 0 0 0 5px #f1c40f;
+}
+#outside-controls .announce {
+  background: #e67e22;
+}
+/* Power slider, coloured like the levers in the cab: green for go, red for the brake. */
+#outside-controls .power {
+  position: relative;
+  width: 60px;
+  height: 168px;
+  border-radius: 30px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  background: linear-gradient(to top, #e74c3c 0%, #e07a5a 22%, #5d6670 43%, #41b866 64%, #2ecc71 82%, #5dff94 100%);
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.25);
+}
+#outside-controls .power .tick {
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 2px;
+  margin-left: -11px;
+  top: calc(5px + 24px - 1px + (1 - var(--p)) * (100% - 58px));
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 1px;
+}
+#outside-controls .power .tick.zero {
+  width: 40px;
+  margin-left: -20px;
+  height: 3px;
+  background: #fff;
+}
+#outside-controls .power .knob {
+  position: absolute;
+  left: 3px;
+  width: 48px;
+  height: 48px;
+  top: calc(5px + (1 - var(--p, 0.43)) * (100% - 58px));
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid #20262d;
+  box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: top 0.12s ease;
+  z-index: 1;
+}
+/* Forwards / backwards: one round button showing the way the train will go. */
+#outside-controls .dir {
+  width: 64px;
+  height: 64px;
+  background: #20262d;
+}
+#outside-controls .dir svg {
+  width: 38px;
+  height: 38px;
+  display: none;
+}
+#outside-controls .dir .up {
+  fill: #2ecc71;
+}
+#outside-controls .dir .down {
+  fill: #f39c12;
+}
+#outside-controls .dir.fwd .up,
+#outside-controls .dir.bwd .down {
+  display: block;
+}
+#outside-controls .hint {
+  animation: act-pulse 1.1s ease-in-out infinite;
+}
 
 /* ---------- Yard: points and action buttons ---------- */
+#points-box {
+  position: absolute;
+  top: calc(max(8px, env(safe-area-inset-top)) + 62px);
+  left: max(10px, env(safe-area-inset-left));
+  pointer-events: none;
+}
 #actions {
   position: absolute;
   top: calc(max(10px, env(safe-area-inset-top)) + 58px);
@@ -193,7 +275,7 @@ body.outside #outside-controls {
   gap: 10px;
   pointer-events: none;
 }
-#actions .act {
+.act {
   display: none;
   pointer-events: auto;
   align-items: center;
@@ -209,31 +291,31 @@ body.outside #outside-controls {
   white-space: nowrap;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
-#actions .act.show {
+.act.show {
   display: flex;
 }
-#actions .act .ico {
+.act .ico {
   font-size: 30px;
 }
-#actions .act:active {
+.act:active {
   transform: scale(0.94);
 }
-#actions .points {
+.act.points {
   background: #2c3e50;
 }
-#actions .points.branch {
+.act.points.branch {
   background: #d35400;
 }
-#actions .points.locked {
+.act.points.locked {
   opacity: 0.6;
 }
-#actions .water {
+.act.water {
   background: #2e86de;
 }
-#actions .turn {
+.act.turn {
   background: #16a085;
 }
-#actions .act.hint,
+.act.hint,
 .yard-panel .big.hint {
   animation: act-pulse 1.1s ease-in-out infinite;
 }
@@ -246,7 +328,7 @@ body.outside #outside-controls {
     box-shadow: 0 0 0 12px rgba(241, 196, 15, 0);
   }
 }
-#actions .act.flash {
+.act.flash {
   animation: act-flash 0.35s ease-out;
 }
 @keyframes act-flash {
@@ -255,6 +337,7 @@ body.outside #outside-controls {
   }
 }
 body.special #actions,
+body.special #points-box,
 body.special #outside-controls,
 body.special #btn-view,
 body.special #btn-look {
@@ -617,12 +700,15 @@ body.portrait #rotate {
   #actions {
     top: calc(max(8px, env(safe-area-inset-top)) + 48px);
   }
-  #actions .act {
+  #points-box {
+    top: calc(max(8px, env(safe-area-inset-top)) + 60px);
+  }
+  .act {
     height: 48px;
     font-size: 18px;
     padding: 0 14px 0 10px;
   }
-  #actions .act .ico {
+  .act .ico {
     font-size: 24px;
   }
   .yard-panel .big {

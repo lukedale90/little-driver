@@ -688,6 +688,19 @@ export class SteamCab {
     else this.stepControl(b, 1);
   }
 
+  // The power slider in the outside view: -1 = full brake, 0 = both off, 1 = regulator wide open.
+  setPower(v) {
+    const r = this.controls.regulator;
+    const b = this.controls.brake;
+    if (v >= 0) {
+      this.setControl(b, 0);
+      this.setControl(r, nearest(r.notches, v));
+    } else {
+      this.setControl(r, 0);
+      this.setControl(b, nearest(b.notches, -v));
+    }
+  }
+
   // Back to how the cab starts: regulator shut, brake off.
   resetControls() {
     this.controls.regulator.value = 0;

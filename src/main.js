@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 import { Track } from './track.js';
 import { World } from './world.js';
 import { Train } from './train.js';
-import { Cab } from './cab.js';
+import { Cab, NOTCHES, nearestNotch } from './cab.js';
 import { SteamTrain, STEAM_EYE } from './steam.js';
 import { SteamCab } from './steamCab.js';
 import { Env } from './env.js';
@@ -368,6 +368,7 @@ function handleAction(name, value, extra) {
       break;
     case 'reverser':
       game.forward = !game.forward;
+      showDirection();
       audio.clunk();
       say(game.forward ? 'Forwards ⬆️' : 'Backwards ⬇️', 1.5);
       break;
@@ -646,6 +647,36 @@ function drawActs(g) {
   show('act-water', acts.water);
   show('act-turn', acts.turn);
   for (const id of ['act-points', 'act-unhook', 'act-hook', 'act-water', 'act-turn', 'wp-swing', 'wp-pump', 'wp-done', 'tt-done']) $(id).classList.toggle('hint', g.hint === id);
+}
+
+function showDirection() {
+  const dir = $('oc-dir');
+  dir.classList.toggle('fwd', game.forward);
+  dir.classList.toggle('bwd', !game.forward);
+}
+
+// The outside view's own buttons: show the switch and doors as they are, and pulse the one the hint means.
+const OC_HINTS = { reverser: 'oc-dir', doors: 'oc-doors', horn: 'oc-horn', whistle: 'oc-horn', lever: 'oc-power', regulator: 'oc-power', brake: 'oc-power' };
+let ocShown = '';
+function drawOutsideControls(g) {
+  showPower();
+  const key = `${game.forward}|${game.doorsOpen}|${g.hint}`;
+  if (key === ocShown) return;
+  ocShown = key;
+  showDirection();
+  $('oc-doors').classList.toggle('open', game.doorsOpen);
+  for (const id of ['oc-dir', 'oc-doors', 'oc-horn', 'oc-power']) $(id).classList.toggle('hint', OC_HINTS[g.hint] === id);
+}
+
+// Put the slider's knob where the cab's levers are (they can be moved in the cab too).
+let powerShown = null;
+function showPower() {
+  const i = NOTCHES.indexOf(nearestNotch(cab.lever));
+  if (i === powerShown) return;
+  powerShown = i;
+  const bar = $('oc-power');
+  bar.querySelector('.knob').style.setProperty('--p', i / (NOTCHES.length - 1));
+  bar.setAttribute('aria-valuenow', NOTCHES[i]);
 }
 
 function unhook() {
@@ -1158,8 +1189,57 @@ holdButton(
 );
 holdButton('tt-left', () => spinStart(-1), spinEnd);
 holdButton('tt-right', () => spinStart(1), spinEnd);
-tap('oc-up', () => cab.stepLever(1));
-tap('oc-down', () => cab.stepLever(-1));
+tap('oc-up', () => {
+  cab.stepLever(1);
+  showPower();
+});
+tap('oc-down', () => {
+  cab.stepLever(-1);
+  showPower();
+});
+tap('oc-dir', () => handleAction('reverser'));
+
+// The power slider: the same eight positions as the levers in the cab, evenly spaced,
+// from full brake at the bottom to full power at the top. Drag it, or tap where you want it.
+const powerBar = $('oc-power');
+for (let i = 0; i < NOTCHES.length; i++) {
+  const t = document.createElement('span');
+  t.className = NOTCHES[i] === 0 ? 'tick zero' : 'tick';
+  t.style.setProperty('--p', i / (NOTCHES.length - 1));
+  powerBar.appendChild(t);
+}
+let powerDrag = null;
+function powerAt(y) {
+  const r = powerBar.getBoundingClientRect();
+  const pad = 3 + 5 + 24; // border, gap and half the knob
+  const p = clamp((r.bottom - pad - y) / (r.height - 2 * pad), 0, 1);
+  return NOTCHES[Math.round(p * (NOTCHES.length - 1))];
+}
+function setPower(v) {
+  cab.setPower(v);
+  showPower();
+}
+powerBar.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.resume();
+  try {
+    powerBar.setPointerCapture(e.pointerId);
+  } catch {
+    /* not a real pointer */
+  }
+  powerDrag = e.pointerId;
+  setPower(powerAt(e.clientY));
+});
+powerBar.addEventListener('pointermove', (e) => {
+  if (e.pointerId === powerDrag) setPower(powerAt(e.clientY));
+});
+for (const ev of ['pointerup', 'pointercancel']) {
+  powerBar.addEventListener(ev, (e) => {
+    if (e.pointerId === powerDrag) powerDrag = null;
+  });
+}
+tap('oc-doors', () => handleAction('doors', true));
+tap('oc-announce', () => handleAction('announce', true));
 $('oc-bell').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   handleAction('bell', true);
@@ -1409,6 +1489,7 @@ function step(dt) {
   cab.setHint(g.hint);
   setBanner(g.msg);
   drawActs(g);
+  drawOutsideControls(g);
   dmiTimer -= dt;
   if (dmiTimer <= 0) {
     dmiTimer = 0.15;
